@@ -1,0 +1,21 @@
+node_modules/
+.next/
+out/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+next-env.d.ts
+
+# Secrets: never commit. Only .env.example is tracked.
+.env
+.env.*
+!.env.example
+*service-account*.json
+*firebase-adminsdk*.json
+
+# Firebase emulators
+.firebase/
+*-debug.log
+emulator-data/
+.DS_Store

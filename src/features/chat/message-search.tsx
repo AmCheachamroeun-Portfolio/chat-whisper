@@ -1,0 +1,83 @@
+'use client';
+
+import { getDocsFromCache } from 'firebase/firestore';
+import { Search, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { IconButton } from '@/components/ui/button';
+import { displayNameOf } from '@/features/profile/profiles';
+import type { Message, PublicProfile } from '@/types/models';
+import { cn } from '@/utils/cn';
+import { formatDayLabel, formatTime } from '@/utils/format';
+import { MessageText } from './message-bubble';
+import { mergeMessages } from './model';
+import { messagesCol, toMessage } from './repository';
+
+type Filter = 'all' | 'media' | 'links';
+
+/** Searches only messages already on this device. It makes no server reads. */
+export function MessageSearch({ cid, loaded, profiles, uid, onJump, onClose }: {
+  cid: string;
+  loaded: Message[];
+  profiles: Record<string, PublicProfile | null>;
+  uid: string;
+  onJump: (id: string) => void;
+  onClose: () => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<Filter>('all');
+  const [cached, setCached] = useState<Message[]>([]);
+
+  useEffect(() => {
+    getDocsFromCache(messagesCol(cid)).then((s) => setCached(s.docs.map(toMessage)), () => {});
+  }, [cid]);
+
+  const results = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (!needle && filter === 'all') return [];
+    return mergeMessages(cached, loaded)
+      .filter((m) => m.type !== 'system' && m.deletedAt === null)
+      .filter((m) => filter !== 'media' || m.attachment)
+      .filter((m) => filter !== 'links' || /https?:\/\//i.test(m.text))
+      .filter((m) => `${m.text} ${m.attachment?.name ?? ''}`.toLowerCase().includes(needle))
+      .reverse()
+      .slice(0, 50);
+  }, [cached, loaded, query, filter]);
+
+  const loadedIds = useMemo(() => new Set(loaded.map((m) => m.id)), [loaded]);
+
+  return (
+    <div className="shrink-0 border-b border-line bg-surface" onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}>
+      <div className="flex items-center gap-2 px-3 py-2">
+        <Search className="ml-1 size-4 shrink-0 text-faint" aria-hidden="true" />
+        <input autoFocus type="search" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search this conversation" placeholder="Search messages on this device" className="h-9 min-w-0 flex-1 bg-transparent text-[16px] outline-none md:text-[14.5px]" />
+        <IconButton label="Close search" onClick={onClose}><X className="size-4" /></IconButton>
+      </div>
+      <div className="flex gap-1 px-3 pb-2" role="group" aria-label="Filter results">
+        {(['all', 'media', 'links'] as const).map((f) => (
+          <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)} className={cn('h-7 rounded-[7px] px-2.5 text-[12.5px] font-medium capitalize', filter === f ? 'bg-raised text-ink' : 'text-faint')}>{f === 'media' ? 'Attachments' : f}</button>
+        ))}
+      </div>
+      {(query.trim() || filter !== 'all') && (
+        <div className="scroll-area max-h-64 border-t border-line">
+          {results.length === 0 ? (
+            <p className="px-4 py-5 text-center text-[13.5px] text-faint">Nothing found in messages saved on this device. Scroll up to load older history, then search again.</p>
+          ) : (
+            <ul aria-label="Search results">
+              {results.map((m) => (
+                <li key={m.id}>
+                  <button type="button" disabled={!loadedIds.has(m.id)} onClick={() => onJump(m.id)} className="block w-full px-4 py-2 text-left text-[13.5px] hover:bg-raised disabled:cursor-default">
+                    <span className="flex justify-between gap-3 text-[12px] text-faint">
+                      <span className="font-semibold">{m.senderId === uid ? 'You' : displayNameOf(profiles[m.senderId])}</span>
+                      <span>{formatDayLabel(m.createdAt)}, {formatTime(m.createdAt)}</span>
+                    </span>
+                    <MessageText text={m.text || m.attachment?.name || ''} query={query} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

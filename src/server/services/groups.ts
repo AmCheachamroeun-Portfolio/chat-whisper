@@ -1,0 +1,182 @@
+import 'server-only';
+import { FieldValue } from 'firebase-admin/firestore';
+import type { z } from 'zod';
+import {
+  canAddMembers, canEditGroup, canRemoveMember, canSetRole, canTransferOwnership,
+} from '@/features/groups/permissions';
+import { LIMITS } from '@/lib/constants';
+import type { createGroupSchema, GroupAction } from '@/lib/validation/schemas';
+import type { GroupRole } from '@/types/models';
+import { ApiError, forbidden, notFound } from '../errors';
+import { adminDb } from '../firebase-admin';
+import { syncMembership } from '../mirror';
+import { avatarUrlFor, releaseMedia } from './media';
+import { blockRef, conversationRef, newConversation, newMember, notify, profileRef, writeSystemMessages } from './shared';
+
+/** Every invitee must exist, and neither side may have blocked the other. */
+async function resolveInvitees(actor: string, ids: string[]) {
+  const unique = [...new Set(ids)].filter((id) => id !== actor);
+  if (!unique.length) return [];
+  const snapshots = await adminDb().getAll(
+    ...unique.flatMap((id) => [profileRef(id), blockRef(actor, id), blockRef(id, actor)]),
+  );
+  return unique.map((id, i) => {
+    const [profile, mine, theirs] = snapshots.slice(i * 3, i * 3 + 3);
+    if (!profile!.exists || mine!.exists || theirs!.exists) {
+      throw forbidden("One of those people can't be added.");
+    }
+    return { uid: id, name: profile!.data()!.displayName as string };
+  });
+}
+
+const nameOf = async (uid: string) => ((await profileRef(uid).get()).data()?.displayName as string) ?? 'Someone';
+
+export async function createGroup(uid: string, input: z.output<typeof createGroupSchema>) {
+  const invitees = await resolveInvitees(uid, input.memberIds);
+  if (!invitees.length) throw new ApiError(400, 'Add at least one other person.', 'invalid');
+  const actorName = await nameOf(uid);
+  const ref = adminDb().collection('conversations').doc();
+  const memberIds = [uid, ...invitees.map((i) => i.uid)];
+
+  await adminDb().runTransaction(async (tx) => {
+    const summary = writeSystemMessages(tx, ref, uid, [
+      { event: 'group_created', summary: `${actorName} created the group` },
+    ]);
+    tx.create(ref, {
+      ...newConversation({ type: 'group', memberIds, createdBy: uid, name: input.name, description: input.description }),
+      ...summary,
+      messageCount: 1,
+    });
+    tx.create(ref.collection('members').doc(uid), newMember(uid, 'owner', 1));
+    for (const { uid: id } of invitees) {
+      tx.create(ref.collection('members').doc(id), newMember(id, 'member', 0));
+      notify(tx, id, { type: 'group_added', conversationId: ref.id, conversationName: input.name, actorId: uid });
+    }
+  });
+  await syncMembership(ref.id, [], memberIds);
+  return { conversationId: ref.id };
+}
+
+export async function groupAction(uid: string, cid: string, action: GroupAction) {
+  const ref = conversationRef(cid);
+  const members = ref.collection('members');
+  const actorName = await nameOf(uid);
+  const invitees = action.action === 'addMembers' ? await resolveInvitees(uid, action.memberIds) : [];
+  const targetId = 'memberId' in action ? action.memberId : null;
+  const targetName = targetId ? await nameOf(targetId) : '';
+  const avatarUrl =
+    action.action === 'update' && action.avatarMediaId
+      ? await avatarUrlFor(uid, action.avatarMediaId, 'groupAvatar', cid)
+      : null;
+
+  const result = await adminDb().runTransaction(async (tx) => {
+    const [conversationSnap, actorSnap] = await tx.getAll(ref, members.doc(uid));
+    const conversation = conversationSnap!.data();
+    const actorRole = actorSnap!.data()?.role as GroupRole | undefined;
+    if (!conversation || conversation.type !== 'group' || !actorRole) throw notFound('Group not found.');
+    const before: string[] = conversation.memberIds;
+    const group = { conversationId: cid, conversationName: conversation.name as string, actorId: uid };
+
+    const targetSnap = targetId ? await tx.get(members.doc(targetId)) : null;
+    const targetRole = targetSnap?.data()?.role as GroupRole | undefined;
+    if (targetId && !targetRole) throw notFound('That person is not in the group.');
+
+    const removeUser = (id: string) => {
+      tx.delete(members.doc(id));
+      tx.delete(adminDb().collection('users').doc(id).collection('conversationStates').doc(cid));
+    };
+
+    switch (action.action) {
+      case 'update': {
+        if (!canEditGroup(actorRole)) throw forbidden();
+        const patch: Record<string, unknown> = {};
+        if (action.name !== undefined) patch.name = action.name;
+        if (action.description !== undefined) patch.description = action.description;
+        if (action.avatarMediaId !== undefined) {
+          patch.avatarMediaId = action.avatarMediaId;
+          patch.avatarUrl = avatarUrl;
+        }
+        const summary = writeSystemMessages(tx, ref, uid, [
+          { event: 'group_updated', summary: `${actorName} updated the group` },
+        ]);
+        tx.update(ref, { ...patch, ...summary });
+        const replaced = action.avatarMediaId !== undefined && conversation.avatarMediaId !== action.avatarMediaId;
+        return { before, after: before, release: replaced ? (conversation.avatarMediaId as string | null) : null };
+      }
+      case 'addMembers': {
+        if (!canAddMembers(actorRole)) throw forbidden();
+        const added = invitees.filter((i) => !before.includes(i.uid));
+        if (!added.length) return { before, after: before };
+        const after = [...before, ...added.map((i) => i.uid)];
+        if (after.length > LIMITS.groupMembers) {
+          throw new ApiError(400, `Groups are limited to ${LIMITS.groupMembers} people.`, 'invalid');
+        }
+        const summary = writeSystemMessages(tx, ref, uid, added.map((i) => ({
+          event: 'member_added' as const, targetId: i.uid, summary: `${actorName} added ${i.name}`,
+        })));
+        tx.update(ref, { memberIds: after, ...summary });
+        for (const i of added) {
+          tx.set(members.doc(i.uid), newMember(i.uid, 'member', (conversation.messageCount as number) ?? 0));
+          notify(tx, i.uid, { type: 'group_added', ...group });
+        }
+        return { before, after };
+      }
+      case 'removeMember': {
+        if (targetId === uid || !canRemoveMember(actorRole, targetRole!)) throw forbidden();
+        const after = before.filter((id) => id !== targetId);
+        const summary = writeSystemMessages(tx, ref, uid, [
+          { event: 'member_removed', targetId: targetId!, summary: `${actorName} removed ${targetName}` },
+        ]);
+        tx.update(ref, { memberIds: after, ...summary });
+        removeUser(targetId!);
+        notify(tx, targetId!, { type: 'group_removed', ...group });
+        return { before, after };
+      }
+      case 'setRole': {
+        if (!canSetRole(actorRole, targetRole!)) throw forbidden();
+        if (targetRole === action.role) return { before, after: before };
+        const event = action.role === 'admin' ? 'role_admin' : 'role_member';
+        const summary = writeSystemMessages(tx, ref, uid, [{
+          event, targetId: targetId!,
+          summary: action.role === 'admin' ? `${targetName} is now an admin` : `${targetName} is no longer an admin`,
+        }]);
+        tx.update(members.doc(targetId!), { role: action.role });
+        tx.update(ref, summary);
+        notify(tx, targetId!, { type: 'role_changed', ...group });
+        return { before, after: before };
+      }
+      case 'transfer': {
+        if (!canTransferOwnership(actorRole, targetRole!)) throw forbidden();
+        const summary = writeSystemMessages(tx, ref, uid, [
+          { event: 'ownership_transferred', targetId: targetId!, summary: `${targetName} now owns the group` },
+        ]);
+        tx.update(members.doc(targetId!), { role: 'owner' });
+        tx.update(members.doc(uid), { role: 'admin' });
+        tx.update(ref, summary);
+        notify(tx, targetId!, { type: 'ownership', ...group });
+        return { before, after: before };
+      }
+      case 'leave': {
+        const after = before.filter((id) => id !== uid);
+        if (actorRole === 'owner' && after.length) {
+          throw new ApiError(409, 'Transfer ownership before leaving.', 'owner_must_transfer');
+        }
+        removeUser(uid);
+        if (!after.length) {
+          // Empty member list immediately revokes access; history is purged below.
+          tx.update(ref, { memberIds: [] });
+          return { before, after, purge: true };
+        }
+        const summary = writeSystemMessages(tx, ref, uid, [
+          { event: 'member_left', summary: `${actorName} left the group` },
+        ]);
+        tx.update(ref, { memberIds: FieldValue.arrayRemove(uid), ...summary });
+        return { before, after };
+      }
+    }
+  });
+
+  await syncMembership(cid, result.before, result.after);
+  if ('release' in result && result.release) await releaseMedia(result.release);
+  if ('purge' in result && result.purge) await adminDb().recursiveDelete(ref);
+}

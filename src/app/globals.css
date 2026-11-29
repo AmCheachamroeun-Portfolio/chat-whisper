@@ -1,0 +1,154 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ── ChatWhisper design tokens ─────────────────────────────────────────
+   Warm paper and ink neutrals with a single restrained accent, "ember". */
+:root {
+  color-scheme: light;
+  --canvas: #f4f2ee;
+  --surface: #fdfcfa;
+  --raised: #efece6;
+  --hover: #e9e5de;
+  --line: #e2ddd5;
+  --line-strong: #cbc4b9;
+  --ink: #1c1a17;
+  --muted: #58524b;
+  --faint: #746d64;
+  --accent: #b24724;
+  --accent-hover: #983a1b;
+  --accent-ink: #fffaf7;
+  --accent-text: #a23f1f;
+  --accent-soft: #f5e3da;
+  --own: #f3e0d4;
+  --own-line: #e9cfc0;
+  --online: #2f8059;
+  --danger: #b0271f;
+  --danger-soft: #f8e4e1;
+  --highlight: #f6d77a;
+  --shadow: 0 1px 2px rgb(40 30 20 / 0.05), 0 12px 32px -12px rgb(40 30 20 / 0.18);
+}
+
+.dark {
+  color-scheme: dark;
+  --canvas: #121110;
+  --surface: #191816;
+  --raised: #22201e;
+  --hover: #2a2825;
+  --line: #2e2b28;
+  --line-strong: #47423d;
+  --ink: #f1ede7;
+  --muted: #b9b2a8;
+  --faint: #958e84;
+  --accent: #e57a52;
+  --accent-hover: #ee8d68;
+  --accent-ink: #1f0d05;
+  --accent-text: #f09572;
+  --accent-soft: #3a241a;
+  --own: #3a251b;
+  --own-line: #4d3224;
+  --online: #58b98a;
+  --danger: #f2857c;
+  --danger-soft: #3c1f1c;
+  --highlight: #7a5c12;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 16px 40px -12px rgb(0 0 0 / 0.6);
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-hover: var(--hover);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-text: var(--accent-text);
+  --color-accent-soft: var(--accent-soft);
+  --color-own: var(--own);
+  --color-own-line: var(--own-line);
+  --color-online: var(--online);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-highlight: var(--highlight);
+  --shadow-float: var(--shadow);
+  --font-sans: 'Instrument Sans Variable', ui-sans-serif, system-ui, sans-serif;
+  --radius-control: 8px;
+  --radius-surface: 12px;
+  --radius-bubble: 15px;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    background: var(--canvas);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.45;
+  }
+  h1, h2, h3 { letter-spacing: -0.018em; text-wrap: balance; }
+  button, [role='button'], summary { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  ::selection { background: var(--accent-soft); }
+  mark { background: var(--highlight); color: inherit; border-radius: 2px; }
+  dialog { color: inherit; }
+  dialog::backdrop { background: rgb(15 10 8 / 0.42); }
+}
+
+@layer components {
+  .field {
+    width: 100%;
+    min-height: 42px;
+    padding: 9px 12px;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
+    color: var(--ink);
+    font-size: 16px; /* 16px prevents iOS focus zoom */
+    transition: border-color 120ms, box-shadow 120ms;
+  }
+  .field::placeholder { color: var(--faint); }
+  .field:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .field[aria-invalid='true'] { border-color: var(--danger); }
+  .scroll-area { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+  .pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+  .pt-safe { padding-top: env(safe-area-inset-top); }
+  .skeleton { background: var(--raised); border-radius: 6px; animation: pulse 1.6s ease-in-out infinite; }
+}
+
+@keyframes pulse { 50% { opacity: 0.5; } }
+@keyframes slide-in { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+/* The browser's clear button in search fields, drawn in the interface's own colour. */
+input[type='search']::-webkit-search-cancel-button {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  cursor: pointer;
+  background: var(--faint);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+@keyframes rise { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes typing { 0%, 60%, 100% { opacity: 0.3; transform: none; } 30% { opacity: 1; transform: translateY(-2px); } }
+
+@utility animate-screen { animation: slide-in 220ms cubic-bezier(0.22, 1, 0.36, 1); }
+@utility animate-rise { animation: rise 180ms cubic-bezier(0.22, 1, 0.36, 1); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

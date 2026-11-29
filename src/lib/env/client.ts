@@ -1,0 +1,51 @@
+/**
+ * Client-safe configuration. Each variable is referenced literally so Next.js
+ * can inline it. Validation never throws: a missing value disables the feature
+ * and shows a setup notice, so builds succeed without credentials.
+ */
+const raw = {
+  appUrl: process.env.NEXT_PUBLIC_APP_URL,
+  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
+  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
+  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
+  appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
+  databaseURL: process.env.NEXT_PUBLIC_FIREBASE_DATABASE_URL,
+};
+
+export const isPlaceholder = (value: string | undefined | null): boolean =>
+  !value || !value.trim() || value.trim().startsWith('YOUR_');
+
+const REQUIRED: Record<Exclude<keyof typeof raw, 'appUrl'>, string> = {
+  apiKey: 'NEXT_PUBLIC_FIREBASE_API_KEY',
+  authDomain: 'NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN',
+  projectId: 'NEXT_PUBLIC_FIREBASE_PROJECT_ID',
+  appId: 'NEXT_PUBLIC_FIREBASE_APP_ID',
+  databaseURL: 'NEXT_PUBLIC_FIREBASE_DATABASE_URL',
+};
+
+export const missingClientVariables: string[] = Object.entries(REQUIRED)
+  .filter(([key]) => isPlaceholder(raw[key as keyof typeof REQUIRED]))
+  .map(([, name]) => name);
+
+export const isFirebaseConfigured = missingClientVariables.length === 0;
+
+export const useEmulators = process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATORS === 'true';
+
+export const firebaseConfig = {
+  apiKey: raw.apiKey ?? '',
+  authDomain: raw.authDomain ?? '',
+  projectId: raw.projectId ?? '',
+  appId: raw.appId ?? '',
+  databaseURL: raw.databaseURL ?? '',
+};
+
+export function appUrl(): string {
+  if (!isPlaceholder(raw.appUrl)) {
+    try {
+      return new URL(raw.appUrl!).origin;
+    } catch {
+      /* fall through to the local default */
+    }
+  }
+  return 'http://localhost:3000';
+}

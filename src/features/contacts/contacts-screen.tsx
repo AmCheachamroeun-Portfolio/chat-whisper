@@ -1,0 +1,77 @@
+'use client';
+
+import { MessageSquare, UserMinus, UserPlus, Users } from 'lucide-react';
+import { useState } from 'react';
+import { IconButton } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
+import { EmptyState, PageHeader, RowSkeletons } from '@/components/ui/states';
+import { useEntries } from '@/features/conversations/workspace';
+import { useProfiles } from '@/features/profile/profiles';
+import type { PublicProfile } from '@/types/models';
+import { useContacts, usePersonActions } from './hooks';
+import { PersonRow } from './person-row';
+import { usePeopleSearch } from './use-people-search';
+
+export function ContactsScreen() {
+  const [term, setTerm] = useState('');
+  const contacts = useContacts();
+  const entries = useEntries();
+  const recentIds = entries.filter((e) => e.peerId && e.conversation.messageCount > 0).slice(0, 5).map((e) => e.peerId!);
+  const profiles = useProfiles([...(contacts ?? []), ...recentIds]);
+  const search = usePeopleSearch(term);
+  const actions = usePersonActions();
+  const needle = term.trim().toLowerCase().replace(/^@/, '');
+  const mine = (contacts ?? []).flatMap((id) => profiles[id] ?? [])
+    .filter((p) => !needle || p.displayName.toLowerCase().includes(needle) || p.username.includes(needle))
+    .sort((a, b) => a.displayName.localeCompare(b.displayName));
+  const others = search.people.filter((p) => !contacts?.includes(p.uid));
+  const recent = recentIds.flatMap((id) => profiles[id] ?? []);
+
+  const row = (p: PublicProfile) => {
+    const saved = contacts?.includes(p.uid);
+    return (
+      <li key={p.uid}>
+        <PersonRow profile={p} query={term} href={`/contacts/${p.uid}`} trailing={
+          <span className="flex">
+            <IconButton label={`Message ${p.displayName}`} disabled={actions.opening === p.uid} onClick={() => void actions.message(p.uid)}><MessageSquare className="size-[18px]" /></IconButton>
+            <IconButton label={saved ? `Remove ${p.displayName} from contacts` : `Add ${p.displayName} to contacts`} onClick={() => void (saved ? actions.removeContact(p.uid) : actions.addContact(p.uid))}>
+              {saved ? <UserMinus className="size-[18px]" /> : <UserPlus className="size-[18px]" />}
+            </IconButton>
+          </span>
+        } />
+      </li>
+    );
+  };
+
+  const section = (title: string, list: PublicProfile[]) => list.length > 0 && (
+    <section className="mt-6">
+      <h2 className="mb-1 px-2 text-[13px] font-semibold text-muted">{title}</h2>
+      <ul>{list.map(row)}</ul>
+    </section>
+  );
+
+  return (
+    <div className="flex min-w-0 flex-1 flex-col bg-surface">
+      <PageHeader title="Contacts" />
+      <div className="scroll-area flex-1">
+        <div className="mx-auto max-w-xl px-3 py-4">
+          <input type="search" className="field" autoCapitalize="none" placeholder="Search contacts, or find people by username" aria-label="Search contacts and people" value={term} onChange={(e) => setTerm(e.target.value)} />
+          {contacts === null ? <RowSkeletons count={4} /> : (
+            <>
+              {!needle && section('Recent', recent)}
+              {section('Contacts', mine)}
+              {search.searching && <div className="flex justify-center py-6"><Spinner label="Searching" /></div>}
+              {search.active && section('People', others)}
+              {!needle && mine.length === 0 && recent.length === 0 && (
+                <EmptyState icon={Users} title="Find your people">Search by username to add contacts or start a conversation.</EmptyState>
+              )}
+              {needle && !search.searching && mine.length === 0 && others.length === 0 && (
+                <EmptyState title="No matches">{needle.length < 2 ? 'Type at least two characters.' : 'Usernames are matched from the beginning.'}</EmptyState>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

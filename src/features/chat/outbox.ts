@@ -1,0 +1,121 @@
+'use client';
+
+import { create } from 'zustand';
+import { memoryStore, openLocalStore, type LocalStore, type OutboxItem } from '@/lib/indexeddb/db';
+import type { Message } from '@/types/models';
+import { commitMessage, messageExists } from './repository';
+
+/** Minimum spacing between sends; the security rules reject bursts faster than 300 ms. */
+const SPACING_MS = 350;
+
+interface OutboxStore {
+  items: OutboxItem[];
+}
+
+export const useOutbox = create<OutboxStore>(() => ({ items: [] }));
+
+let store: LocalStore = memoryStore();
+let isOpen = false;
+let announce: (opened: LocalStore) => void;
+const pending = () => new Promise<LocalStore>((resolve) => { announce = resolve; });
+let opened = pending();
+/** Bumped by every start and stop, so a slow open cannot overwrite a newer session. */
+let generation = 0;
+let uid: string | null = null;
+let running = false;
+let caughtUp: (conversationId: string) => boolean = () => false;
+
+const publish = async () => useOutbox.setState({ items: await store.listOutbox() });
+
+/**
+ * The signed-in account's device storage. Screens can ask before it has finished
+ * opening (child effects run first), so they wait instead of reading a stand-in.
+ */
+export const localStore = () => opened;
+
+export async function startOutbox(userId: string, isCaughtUp: (cid: string) => boolean) {
+  const run = ++generation;
+  const next = await openLocalStore(userId);
+  if (run !== generation) return;
+  uid = userId;
+  caughtUp = isCaughtUp;
+  store = next;
+  isOpen = true;
+  announce(next);
+  await publish();
+  void flush();
+}
+
+export async function stopOutbox(destroy: boolean) {
+  generation += 1;
+  uid = null;
+  const closing = store;
+  store = memoryStore();
+  if (isOpen) {
+    isOpen = false;
+    opened = pending();
+  }
+  useOutbox.setState({ items: [] });
+  if (destroy) await closing.destroy().catch(() => {});
+}
+
+export async function enqueue(item: Omit<OutboxItem, 'createdAt' | 'status'>) {
+  await opened;
+  await store.putOutbox({ ...item, createdAt: Date.now(), status: 'queued' });
+  await publish();
+  void flush();
+}
+
+export async function retry(id: string) {
+  const item = useOutbox.getState().items.find((i) => i.id === id);
+  if (!item) return;
+  await store.putOutbox({ ...item, status: 'queued' });
+  await publish();
+  void flush();
+}
+
+export async function discard(id: string) {
+  await store.removeOutbox(id);
+  await publish();
+}
+
+/** Sends queued messages one at a time, in order. Safe to call repeatedly. */
+export async function flush(): Promise<void> {
+  if (running || !uid) return;
+  running = true;
+  const work = async () => {
+    for (;;) {
+      const sender = uid;
+      const item = (await store.listOutbox()).find((i) => i.status === 'queued');
+      if (!sender || !item) return;
+      try {
+        // While offline this stays pending until the connection returns.
+        await commitMessage(sender, item, caughtUp(item.conversationId));
+        await store.removeOutbox(item.id);
+      } catch {
+        // A retry of an already delivered ID is rejected by the rules: treat it as sent.
+        if (await messageExists(item.conversationId, item.id)) await store.removeOutbox(item.id);
+        else await store.putOutbox({ ...item, status: 'failed' });
+      }
+      await publish();
+      await new Promise((resolve) => setTimeout(resolve, SPACING_MS));
+    }
+  };
+  try {
+    // The lock stops several tabs from sending the same queue at once.
+    if (navigator.locks) await navigator.locks.request(`cw-outbox-${uid}`, work);
+    else await work();
+  } finally {
+    running = false;
+  }
+  if (uid && (await store.listOutbox()).some((i) => i.status === 'queued')) void flush();
+}
+
+export function outboxMessage(item: OutboxItem, senderId: string): Message {
+  return {
+    id: item.id, senderId, type: item.type, text: item.text, createdAt: item.createdAt,
+    editedAt: null, deletedAt: null, replyTo: item.replyTo, forwarded: false,
+    attachment: item.attachment, reactions: {}, system: null,
+    pending: true, failed: item.status === 'failed',
+  };
+}

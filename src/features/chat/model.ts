@@ -1,0 +1,150 @@
+/** Pure message-list logic: merging, deduplication, grouping, unread and receipt state. */
+import { LIMITS } from '@/lib/constants';
+import type { Conversation, ConversationState, Member, Message, MessageType } from '@/types/models';
+import { isSameDay } from '@/utils/format';
+import { truncate } from '@/utils/text';
+
+export const compareMessages = (a: Message, b: Message): number =>
+  a.createdAt - b.createdAt || a.id.localeCompare(b.id);
+
+/**
+ * Merges message sources by their stable client-generated ID. Later sources win,
+ * so pass them from least to most authoritative: older pages, outbox, live.
+ * An outbox entry that failed keeps its failed flag until the server confirms.
+ */
+export function mergeMessages(...sources: Message[][]): Message[] {
+  const byId = new Map<string, Message>();
+  for (const source of sources) {
+    for (const message of source) {
+      const previous = byId.get(message.id);
+      if (previous && !previous.pending && message.pending) continue;
+      byId.set(message.id, message);
+    }
+  }
+  return [...byId.values()].sort(compareMessages);
+}
+
+/**
+ * Applies a new live window (the latest N messages) to what is already held.
+ * Messages that slid out of the window are kept. If a full window shares nothing
+ * with what we hold (a long disconnect), history is reset so no gap is hidden.
+ */
+export function applyLiveWindow(
+  held: Message[],
+  incoming: Message[],
+  removedIds: Set<string>,
+  pageSize: number = LIMITS.messagePage,
+): { messages: Message[]; reset: boolean } {
+  const kept = held.filter((m) => !removedIds.has(m.id));
+  const heldIds = new Set(kept.map((m) => m.id));
+  const gap =
+    kept.length > 0 &&
+    incoming.length >= pageSize &&
+    !incoming.some((m) => heldIds.has(m.id));
+  return { messages: mergeMessages(gap ? [] : kept, incoming), reset: gap };
+}
+
+export type TimelineItem =
+  | { kind: 'day'; key: string; at: number }
+  | { kind: 'unread'; key: string }
+  | { kind: 'system'; key: string; message: Message }
+  | { kind: 'message'; key: string; message: Message; first: boolean; last: boolean };
+
+const GROUP_WINDOW_MS = 5 * 60_000;
+
+const joins = (a: Message | undefined, b: Message | undefined): boolean =>
+  !!a && !!b && a.type !== 'system' && b.type !== 'system' && a.senderId === b.senderId &&
+  Math.abs(b.createdAt - a.createdAt) < GROUP_WINDOW_MS && isSameDay(a.createdAt, b.createdAt);
+
+/** Builds the rendered timeline. `unreadFromId` marks where new messages began on open. */
+export function buildTimeline(messages: Message[], unreadFromId: string | null = null): TimelineItem[] {
+  const items: TimelineItem[] = [];
+  messages.forEach((message, i) => {
+    const previous = messages[i - 1];
+    const next = messages[i + 1];
+    if (!previous || !isSameDay(previous.createdAt, message.createdAt)) {
+      items.push({ kind: 'day', key: `day-${message.id}`, at: message.createdAt });
+    }
+    if (message.id === unreadFromId) items.push({ kind: 'unread', key: 'unread' });
+    if (message.type === 'system') {
+      items.push({ kind: 'system', key: message.id, message });
+      return;
+    }
+    items.push({
+      kind: 'message',
+      key: message.id,
+      message,
+      first: message.id === unreadFromId || !joins(previous, message),
+      last: next?.id === unreadFromId || !joins(message, next),
+    });
+  });
+  return items;
+}
+
+/** First message from someone else that arrived after the reader's position. */
+export function firstUnreadId(messages: Message[], lastReadAt: number, uid: string, unread: number): string | null {
+  if (unread <= 0) return null;
+  return messages.find((m) => m.senderId !== uid && m.createdAt > lastReadAt)?.id ?? null;
+}
+
+export function unreadCount(
+  conversation: Pick<Conversation, 'messageCount' | 'lastMessage'>,
+  readCount: number | undefined,
+  uid: string,
+): number {
+  // Until the read position has loaded, show nothing rather than a wrong number.
+  if (readCount === undefined) return 0;
+  if (conversation.lastMessage?.senderId === uid) return 0;
+  return Math.max(0, conversation.messageCount - readCount);
+}
+
+export type DeliveryState = 'sending' | 'failed' | 'sent' | 'read';
+
+export interface Delivery {
+  state: DeliveryState;
+  readBy: string[];
+}
+
+/** Read means every other current member's read position has passed the message. */
+export function deliveryOf(message: Message, members: Member[], uid: string): Delivery {
+  if (message.failed) return { state: 'failed', readBy: [] };
+  if (message.pending) return { state: 'sending', readBy: [] };
+  const others = members.filter((m) => m.uid !== uid);
+  const readBy = others.filter((m) => m.lastReadAt >= message.createdAt).map((m) => m.uid);
+  return { state: others.length > 0 && readBy.length === others.length ? 'read' : 'sent', readBy };
+}
+
+const TYPE_LABEL: Record<Exclude<MessageType, 'text' | 'system'>, string> = {
+  image: 'Photo',
+  file: 'File',
+  voice: 'Voice message',
+};
+
+export function previewText(type: MessageType, text: string, attachmentName?: string): string {
+  if (type === 'text' || type === 'system') return truncate(text.replace(/\s+/g, ' ').trim(), LIMITS.previewLength);
+  if (text.trim()) return truncate(text.replace(/\s+/g, ' ').trim(), LIMITS.previewLength);
+  return type === 'file' && attachmentName ? truncate(attachmentName, LIMITS.previewLength) : TYPE_LABEL[type];
+}
+
+export type ConversationFilter = 'all' | 'unread' | 'groups' | 'archived';
+
+export interface ListEntry {
+  conversation: Conversation;
+  title: string;
+  state: ConversationState;
+  unread: number;
+}
+
+export function filterConversations(entries: ListEntry[], filter: ConversationFilter, query: string): ListEntry[] {
+  const needle = query.trim().toLowerCase();
+  return entries
+    .filter((e) => (filter === 'archived' ? e.state.archived : !e.state.archived))
+    .filter((e) => filter !== 'unread' || e.unread > 0 || e.state.markedUnread)
+    .filter((e) => filter !== 'groups' || e.conversation.type === 'group')
+    .filter((e) => !needle || e.title.toLowerCase().includes(needle))
+    .sort(
+      (a, b) =>
+        Number(b.state.pinned) - Number(a.state.pinned) ||
+        b.conversation.lastActivityAt - a.conversation.lastActivityAt,
+    );
+}

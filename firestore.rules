@@ -1,0 +1,221 @@
+rules_version = '2';
+
+// ChatWhisper Firestore rules. Anything not explicitly allowed is denied.
+// Membership, roles, usernames, blocking and media records are written only by
+// the server (Admin SDK), which bypasses these rules after its own checks.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function me() { return request.auth.uid; }
+    function isSelf(userId) { return signedIn() && me() == userId; }
+    function conversationPath(cid) { return /databases/$(database)/documents/conversations/$(cid); }
+    function messagePath(cid, mid) { return /databases/$(database)/documents/conversations/$(cid)/messages/$(mid); }
+    function conversation(cid) { return get(conversationPath(cid)).data; }
+    function inConversation(cid) { return signedIn() && me() in conversation(cid).memberIds; }
+
+    // ── Private account data ────────────────────────────────────────────
+    match /users/{userId} {
+      allow get: if isSelf(userId);
+      allow update: if isSelf(userId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['preferences'])
+        && validPreferences(request.resource.data.preferences);
+
+      function validPreferences(p) {
+        return p.keys().hasOnly(['showOnline', 'showLastSeen', 'inAppAlerts', 'browserNotifications',
+                                 'messagePreviews', 'autoLoadImages', 'enterToSend'])
+          && p.get('showOnline', true) is bool
+          && p.get('showLastSeen', true) is bool
+          && p.get('inAppAlerts', true) is bool
+          && p.get('browserNotifications', false) is bool
+          && p.get('messagePreviews', true) is bool
+          && p.get('autoLoadImages', true) is bool
+          && p.get('enterToSend', true) is bool;
+      }
+
+      match /conversationStates/{cid} {
+        allow read: if isSelf(userId);
+        allow create, update: if isSelf(userId) && inConversation(cid) && validState(request.resource.data);
+        allow delete: if isSelf(userId);
+
+        function validState(s) {
+          return s.keys().hasOnly(['pinned', 'muted', 'archived', 'markedUnread'])
+            && s.get('pinned', false) is bool
+            && s.get('muted', false) is bool
+            && s.get('archived', false) is bool
+            && s.get('markedUnread', false) is bool;
+        }
+      }
+
+      match /contacts/{contactId} {
+        allow read, delete: if isSelf(userId);
+        allow create: if isSelf(userId)
+          && contactId != userId
+          && exists(/databases/$(database)/documents/publicProfiles/$(contactId))
+          && !exists(/databases/$(database)/documents/users/$(userId)/blockedUsers/$(contactId))
+          && request.resource.data.keys().hasOnly(['addedAt'])
+          && request.resource.data.addedAt == request.time;
+      }
+
+      match /blockedUsers/{blockedId} {
+        allow read: if isSelf(userId);
+        allow write: if false;
+      }
+
+      match /notifications/{notificationId} {
+        allow read, delete: if isSelf(userId);
+        allow update: if isSelf(userId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
+          && request.resource.data.read == true;
+        allow create: if false;
+      }
+    }
+
+    // ── Public profiles ─────────────────────────────────────────────────
+    match /publicProfiles/{userId} {
+      allow get: if signedIn();
+      // Bounded so the directory cannot be downloaded in one query.
+      allow list: if signedIn() && request.query.limit <= 20;
+      allow write: if false;
+    }
+
+    match /usernames/{username} { allow read, write: if false; }
+    match /media/{mediaId} { allow read, write: if false; }
+    match /rateLimits/{key} { allow read, write: if false; }
+
+    // ── Read positions: lets a user query their own membership records ──
+    match /{path=**}/members/{memberId} {
+      allow read: if signedIn() && resource.data.uid == me();
+    }
+
+    // ── Conversations ───────────────────────────────────────────────────
+    match /conversations/{cid} {
+      allow get, list: if signedIn() && me() in resource.data.memberIds;
+      allow create, delete: if false;
+      // Clients may only record a message they are writing in the same batch.
+      allow update: if signedIn() && me() in resource.data.memberIds
+        && (sendsMessage() || syncsEditedPreview());
+
+      function validPreview(last, msg) {
+        return last.keys().hasOnly(['id', 'senderId', 'type', 'text'])
+          && last.senderId == msg.senderId
+          && last.type == msg.type
+          && last.text is string
+          && last.text.size() <= 140;
+      }
+      function sendsMessage() {
+        let next = request.resource.data;
+        let mid = next.lastMessage.id;
+        return next.diff(resource.data).affectedKeys().hasAll(['messageCount'])
+          && next.diff(resource.data).affectedKeys().hasOnly(['lastMessage', 'lastActivityAt', 'messageCount'])
+          && next.messageCount == resource.data.messageCount + 1
+          && next.lastActivityAt == request.time
+          && !exists(messagePath(cid, mid))
+          && getAfter(messagePath(cid, mid)).data.senderId == me()
+          && validPreview(next.lastMessage, getAfter(messagePath(cid, mid)).data);
+      }
+      function syncsEditedPreview() {
+        let next = request.resource.data;
+        let mid = next.lastMessage.id;
+        return next.diff(resource.data).affectedKeys().hasOnly(['lastMessage'])
+          && resource.data.lastMessage.id == mid
+          && getAfter(messagePath(cid, mid)).data.senderId == me()
+          && getAfter(messagePath(cid, mid)).data.editedAt == request.time
+          && validPreview(next.lastMessage, getAfter(messagePath(cid, mid)).data);
+      }
+
+      match /members/{memberId} {
+        allow read: if inConversation(cid);
+        allow create, delete: if false;
+        // Own read position and send timestamp only. Roles are server-managed.
+        allow update: if inConversation(cid)
+          && memberId == me()
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['readCount', 'lastReadAt', 'lastSentAt'])
+          && request.resource.data.readCount is int
+          && request.resource.data.readCount >= 0
+          && request.resource.data.readCount <= getAfter(conversationPath(cid)).data.messageCount
+          && (request.resource.data.lastReadAt == resource.data.lastReadAt
+              || request.resource.data.lastReadAt == request.time)
+          && (request.resource.data.lastSentAt == resource.data.lastSentAt
+              || (request.resource.data.lastSentAt == request.time
+                  && request.time > resource.data.lastSentAt + duration.value(300, 'ms')));
+      }
+
+      match /messages/{mid} {
+        allow read: if inConversation(cid);
+        allow delete: if false;
+
+        // A message is only valid together with its conversation summary and
+        // the sender's rate-limit timestamp, written in one atomic batch.
+        allow create: if inConversation(cid)
+          && conversation(cid).locked == false
+          && validNewMessage(request.resource.data)
+          && getAfter(conversationPath(cid)).data.lastMessage.id == mid
+          && getAfter(conversationPath(cid)).data.messageCount == conversation(cid).messageCount + 1
+          && getAfter(/databases/$(database)/documents/conversations/$(cid)/members/$(me())).data.lastSentAt == request.time;
+
+        allow update: if inConversation(cid)
+          && conversation(cid).locked == false
+          && resource.data.deletedAt == null
+          && resource.data.type != 'system'
+          && (isOwnEdit() || isOwnReaction());
+
+        function validNewMessage(d) {
+          let fields = ['senderId', 'type', 'text', 'createdAt', 'editedAt', 'deletedAt',
+                        'replyTo', 'forwarded', 'attachment', 'reactions'];
+          return d.keys().hasOnly(fields) && d.keys().hasAll(fields)
+            && d.senderId == me()
+            && d.type in ['text', 'image', 'file', 'voice']
+            && d.text is string && d.text.size() <= 4000
+            && d.createdAt == request.time
+            && d.editedAt == null && d.deletedAt == null
+            && d.forwarded == false
+            && d.reactions is map && d.reactions.size() == 0
+            && ((d.type == 'text' && d.text.size() > 0 && d.attachment == null)
+                || (d.type != 'text' && validAttachment(d)))
+            && (d.replyTo == null || validReply(d.replyTo));
+        }
+        // The file must be one this sender uploaded for this conversation.
+        function validAttachment(d) {
+          let a = d.attachment;
+          let media = get(/databases/$(database)/documents/media/$(a.mediaId)).data;
+          return a.keys().hasOnly(['mediaId', 'name', 'mime', 'size', 'width', 'height', 'duration'])
+            && media.ownerId == me()
+            && media.conversationId == cid
+            && media.status == 'ready'
+            && media.kind == d.type
+            && a.name == media.name
+            && a.mime == media.mime
+            && a.size == media.bytes
+            && (a.width == null || a.width is number)
+            && (a.height == null || a.height is number)
+            && (a.duration == null || (a.duration is number && a.duration <= 301));
+        }
+        function validReply(r) {
+          return r.keys().hasOnly(['id', 'senderId', 'type', 'preview'])
+            && r.type in ['text', 'image', 'file', 'voice']
+            && r.preview is string && r.preview.size() <= 140
+            && get(messagePath(cid, r.id)).data.senderId == r.senderId;
+        }
+        function isOwnEdit() {
+          return resource.data.senderId == me()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'editedAt'])
+            && request.resource.data.editedAt == request.time
+            && request.resource.data.text is string
+            && request.resource.data.text.size() <= 4000
+            && (resource.data.type != 'text' || request.resource.data.text.size() > 0);
+        }
+        function isOwnReaction() {
+          return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
+            && request.resource.data.reactions.diff(resource.data.reactions).affectedKeys().hasOnly([me()])
+            && (!(me() in request.resource.data.reactions)
+                || (request.resource.data.reactions[me()] is string
+                    && request.resource.data.reactions[me()].size() <= 8));
+        }
+      }
+    }
+  }
+}

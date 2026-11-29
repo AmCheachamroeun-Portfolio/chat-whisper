@@ -1,0 +1,76 @@
+# Performance and cost
+
+Firestore charges per document **read** and **write**. The figures here are estimates from the code, **not measurements**. Check the Firebase usage dashboard once the app is connected.
+
+## Keeping cost down
+
+- Only the open chat streams messages (latest 30); older ones page in 30 at a time.
+- The conversation list loads 40 at a time.
+- Unread counts come from two numbers, with no per-message read records.
+- Profiles are cached for 10 minutes and requests are shared.
+- Typing writes at most once every 3 seconds, to the Realtime Database.
+- Read position writes are delayed 700 ms and sent only when the newest message is on screen.
+- No polling and no keep-alive requests.
+- Shared media and images load only when needed; photos are shrunk to 1,920 px WebP before upload.
+- Listeners stop when screens close.
+
+## Listeners
+
+| While | Listeners |
+| --- | --- |
+| Signed in | own profile, own account, conversations, conversation settings, read positions, notifications |
+| Chat open | + latest messages, members; presence and typing |
+| Contacts or blocked screens | + that list |
+
+## Estimated Firestore operations
+
+C = conversations loaded, N = people in a group.
+
+| Action | Reads | Writes |
+| --- | --- | --- |
+| Open the app, empty cache | about 2 + C (list) + C (read positions) + saved settings + up to 30 notifications + one per direct contact shown | 0 |
+| Open a chat | up to 30 messages + N members | 1 if there was something unread |
+| Send a text message | a few reads made by the rules | 3 |
+| Each recipient with the app open | about 1, or about 3 with the chat open | 1 when they read it |
+| Each read-position update | about 1 for that reader + 1 per person viewing the chat | (counted above) |
+| Edit | rules reads | 1–2 |
+| React | rules reads | 1 |
+| Delete | about 4–5 (server, including rate limit) | 2–3, plus file cleanup |
+| Any server request | 1 for rate limiting + the action's own | 1 for rate limiting + the action's own |
+| Upload a file | about 5 | about 4 |
+| Open a private file (new link) | 3 | 1 |
+| Group change | members involved | members involved + system message + notifications |
+| Account deletion | grows with conversations and members | grows likewise |
+
+### The main risk: busy groups
+
+Each reader who has a group open records their position, and every other viewer receives that change. Cost therefore grows roughly with **N²** per message. For 10 people all watching, one message is on the order of 12 writes and 100+ reads, so the free daily quota covers only a few hundred such messages. A one-to-one conversation costs far less (about 4 writes and 10 reads), a few thousand messages per day.
+
+If this matters: record read positions less often, or show receipts only in smaller groups.
+
+## Reconnecting and caching
+
+Firestore's cache shows earlier data immediately. After a short disconnect listeners resume and bill mainly for changes; after roughly 30 minutes offline, Firestore re-runs queries and bills their results again. Evicted or cleared cache means full reads.
+
+## Realtime Database
+
+Costs by data stored and downloaded, and the free plan allows **100 simultaneous connections** (each open tab or device connects). Data is tiny: connection flags, timestamps and mirrors. The mirror grows with N² per group.
+
+## Cloudinary
+
+Storage and downloads use credits; private downloads go through Cloudinary's API and may not benefit from CDN caching, so repeated views cost again. Upload confirmation uses the Admin API (500 per hour on the free plan, so at most about 500 uploads per hour).
+
+## Billing risks
+
+- A public sign-up page can be abused; limits are per account, not per visitor.
+- Firestore has no spending cap on Blaze.
+- Anyone who can sign in can generate reads.
+- Open tabs left running keep receiving updates.
+
+## Front-end
+
+Static pages where possible, fonts served by the app with only needed files, lazy images, and limited motion that respects "reduce motion". No Lighthouse or load measurements have been taken.
+
+## Free-tier fit
+
+Suitable for a demo and small groups of testers. Not sized or load-tested for public traffic.
