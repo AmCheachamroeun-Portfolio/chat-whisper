@@ -70,7 +70,7 @@ docs/
 
 ## Run it locally
 
-You need **Node.js 22.12 or newer**. The emulators also need **Java 21 or newer**.
+You need **Node.js 24**. The emulators also need **Java 21 or newer**.
 
 ```bash
 npm install
