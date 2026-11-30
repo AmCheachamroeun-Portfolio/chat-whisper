@@ -1,0 +1,38 @@
+# Architecture and API map
+
+One Next.js app. The browser reads and does everyday writes directly against Firebase (checked by security rules). Actions that need authority go through route handlers (checked in server code). See [[docs · ARCHITECTURE]].
+
+## Layers
+
+- `src/app/`: routes, in the groups `(marketing)`, `(auth)`, `(app)` and `api/`
+- `src/features/`: screens, hooks and data access, one folder per feature
+- `src/server/`: server only. [[server · http.ts|route()]] wraps every handler; `services/` holds the rules of the business
+- `src/lib/`: constants, shared validation ([[lib · validation · schemas.ts|schemas.ts]]), IndexedDB, Firebase client setup
+- Shell around signed-in screens: [[features · shell · app-shell.tsx|app-shell.tsx]]
+
+## What every API request goes through
+
+[[services · api.ts|api()]] adds the Firebase ID token. [[server · http.ts|route()]] verifies the token (and, by default, a verified email), validates the body, applies the [[server · rate-limit.ts|rate limit]], then calls the handler. Admin SDK access is in [[server · firebase-admin.ts|firebase-admin.ts]].
+
+## Who calls which route
+
+| Caller | Request | Route | Service |
+| --- | --- | --- | --- |
+| [[features · auth · auth-screens.tsx\|auth-screens]] | `GET /api/username` | [[app · api · username · route.ts\|route]] | [[server · services · profiles.ts\|profiles]] |
+| [[features · auth · auth-screens.tsx\|auth-screens]] | `POST /api/profile` | [[app · api · profile · route.ts\|route]] | [[server · services · profiles.ts\|profiles]] |
+| [[features · settings · profile-settings.tsx\|profile-settings]] | `PATCH /api/profile` | [[app · api · profile · route.ts\|route]] | [[server · services · profiles.ts\|profiles]] |
+| [[features · settings · account-settings.tsx\|account-settings]] | `DELETE /api/account` | [[app · api · account · route.ts\|route]] | [[server · services · account.ts\|account]] |
+| [[features · contacts · hooks.ts\|contacts hooks]] | `POST /api/blocks` | [[app · api · blocks · route.ts\|route]] | [[server · services · account.ts\|account]] |
+| [[features · contacts · hooks.ts\|contacts hooks]] | `POST /api/conversations/direct` | [[app · api · conversations · direct · route.ts\|route]] | [[server · services · conversations.ts\|conversations]] |
+| [[features · conversations · new-conversation.tsx\|new-conversation]] | `POST /api/groups` | [[app · api · groups · route.ts\|route]] | [[server · services · groups.ts\|groups]] |
+| [[features · conversations · details-panel.tsx\|details-panel]] | `POST /api/groups/{conversationId}` | [[app · api · groups · conversationId · route.ts\|route]] | [[server · services · groups.ts\|groups]] |
+| [[features · chat · chat-view.tsx\|chat-view]] | `POST /api/messages/delete` | [[app · api · messages · delete · route.ts\|route]] | [[server · services · messages.ts\|messages]] |
+| [[features · chat · forward-dialog.tsx\|forward-dialog]] | `POST /api/messages/forward` | [[app · api · messages · forward · route.ts\|route]] | [[server · services · messages.ts\|messages]] |
+| [[features · media · upload.ts\|upload]] | `POST /api/media/sign` | [[app · api · media · sign · route.ts\|route]] | [[server · services · media.ts\|media]] |
+| [[features · media · upload.ts\|upload]] | `POST /api/media/complete` | [[app · api · media · complete · route.ts\|route]] | [[server · services · media.ts\|media]] |
+| [[features · media · media-url.ts\|media-url]] | `GET /api/media/{mediaId}` | [[app · api · media · mediaId · route.ts\|route]] | [[server · services · media.ts\|media]] |
+| [[features · presence · presence.ts\|presence]] | `POST /api/presence/sync` | [[app · api · presence · sync · route.ts\|route]] | [[server · services · conversations.ts\|conversations]] |
+
+## State
+
+Zustand stores: [[features · auth · session.ts|session]], [[features · conversations · workspace.ts|workspace]], [[features · chat · outbox.ts|outbox]], [[features · chat · drafts.ts|drafts]], [[features · profile · profiles.ts|profiles]], [[features · notifications · hooks.ts|notifications]], [[stores · toast.ts|toasts]].

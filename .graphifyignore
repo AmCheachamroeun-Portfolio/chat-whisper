@@ -1,0 +1,60 @@
+# Files Graphify must never index. Same syntax as .gitignore.
+# Graphify also honors .gitignore; this list is explicit so the rules still
+# hold if .gitignore changes.
+
+# Secrets and credentials (every .env file, including the example)
+.env
+.env.*
+.envrc
+.firebaserc
+*service-account*.json
+*serviceAccount*.json
+*firebase-adminsdk*.json
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Logs and emulator data (may contain tokens or user data)
+*.log
+.firebase/
+emulator-data/
+
+# Dependencies, build output and caches
+.git/
+node_modules/
+.next/
+out/
+dist/
+build/
+coverage/
+playwright-report/
+test-results/
+.cache/
+*.tsbuildinfo
+next-env.d.ts
+package-lock.json
+
+# Binary assets
+public/
+
+# Graphify output, the Obsidian vault and agent settings
+# (prevents the graph from indexing its own output)
+graphify-out/
+knowledge/
+.claude/
+.codex/
+CLAUDE.md
+AGENTS.md
+
+# Images and icons (would need an AI model to interpret)
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.webp
+*.svg
+*.ico
+
+# The knowledge tooling script itself
+scripts/knowledge.mjs

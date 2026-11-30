@@ -19,3 +19,11 @@ next-env.d.ts
 *-debug.log
 emulator-data/
 .DS_Store
+
+# Developer knowledge tools (Graphify and Obsidian): generated or machine-specific
+graphify-out/
+knowledge/generated/
+knowledge/.obsidian/
+.obsidian/
+.claude/skills/graphify/
+.claude/settings.local.json
