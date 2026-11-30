@@ -41,6 +41,9 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
+  // Bundle the Admin SDK instead of require()-ing it at runtime: its jwks-rsa dependency
+  // requires the ESM-only `jose`, which Vercel's runtime refuses (ERR_REQUIRE_ESM).
+  transpilePackages: ['firebase-admin'],
   async headers() {
     return [
       { source: '/(.*)', headers: securityHeaders },

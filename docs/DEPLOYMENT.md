@@ -16,7 +16,7 @@ Nothing is deployed automatically. These are the steps for deploying to Vercel y
 
 1. Push the repository to GitHub.
 2. In Vercel, **Add New → Project**, and import it. The Next.js preset works unchanged.
-3. Use Node.js 24.x (pinned in `package.json` `engines`). Node 26 on Vercel fails to load `firebase-admin/auth` (`ERR_REQUIRE_ESM` from `jwks-rsa` → `jose`).
+3. Node.js 24.x is pinned in `package.json` `engines`. `next.config.ts` bundles `firebase-admin` (`transpilePackages`), because Vercel refuses its runtime `require()` of the ESM-only `jose` (`ERR_REQUIRE_ESM`).
 4. Add the environment variables (SETUP step 17).
 5. Deploy.
 6. Set `NEXT_PUBLIC_APP_URL` to the final address and redeploy.
