@@ -92,7 +92,7 @@ npx firebase deploy --only firestore:indexes
 
 Indexes can take a few minutes to build. Check **Firestore → Indexes**. Never replace the rules with open ("allow read, write: if true") rules.
 
-Before deploying, run `npm run test:rules` on your computer (needs Java 21+). These tests have not been run yet.
+Before deploying, run `npm run test:rules` on your computer (needs Java 21+). These tests have not been run yet in the environment that wrote them.
 
 ## 9. Server (Admin) credentials
 

@@ -27,8 +27,8 @@ export function ProfileScreen({ userId }: { userId: string }) {
   useEffect(() => { void loadProfile(userId, true); }, [userId]);
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col bg-surface">
-      <PageHeader title="Profile" leading={<Link href="/contacts" aria-label="Back to contacts" className="-ml-2 flex size-10 items-center justify-center"><ChevronLeft className="size-6" /></Link>} />
+    <div className="panel flex min-w-0 flex-1 flex-col">
+      <PageHeader title="Profile" leading={<Link href="/contacts" aria-label="Back to contacts" className="-ml-2 flex size-10 items-center justify-center rounded-full text-accent-text hover:bg-hover"><ChevronLeft className="size-6" /></Link>} />
       <div className="scroll-area flex-1">
         {profile === undefined ? <div className="flex justify-center py-16"><Spinner size={22} label="Loading profile" /></div>
           : profile === null ? <EmptyState title="Account not found">This person may have deleted their account.</EmptyState>
@@ -40,7 +40,7 @@ export function ProfileScreen({ userId }: { userId: string }) {
               <p className="mt-1 min-h-5 text-[13px] text-faint">{presence?.online ? 'Online' : presence?.lastSeen ? formatLastSeen(presence.lastSeen) : ''}</p>
               {profile.bio && <p className="mt-3 whitespace-pre-wrap text-muted [overflow-wrap:anywhere]">{profile.bio}</p>}
               {userId !== uid && (
-                <div className="mt-8 w-full space-y-2">
+                <div className="mt-8 w-full space-y-2 rounded-[22px] border border-line bg-surface/85 p-3">
                   <Button className="w-full" disabled={isBlocked} loading={actions.opening === userId} onClick={() => void actions.message(userId)}><MessageSquare className="size-4" />Message</Button>
                   {!isBlocked && (
                     <Button variant="secondary" className="w-full" onClick={() => void (saved ? actions.removeContact(userId) : actions.addContact(userId))}>

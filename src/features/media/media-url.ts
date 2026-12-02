@@ -1,6 +1,5 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/services/api';
 
 interface Access { url: string; expiresAt: number }
@@ -23,23 +22,5 @@ export async function getMediaUrl(mediaId: string, download = false): Promise<st
   return access.url;
 }
 
-export function useMediaUrl(mediaId: string, enabled = true) {
-  const [url, setUrl] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    if (!enabled) return;
-    let live = true;
-    getMediaUrl(mediaId).then(
-      (u) => { if (live) { setUrl(u); setFailed(false); } },
-      () => { if (live) setFailed(true); },
-    );
-    return () => { live = false; };
-  }, [mediaId, enabled, attempt]);
-  const reload = useCallback(() => {
-    cache.delete(`${mediaId}:false`);
-    setFailed(false);
-    setAttempt((a) => a + 1);
-  }, [mediaId]);
-  return { url, failed, reload };
-}
+/** Forgets a link that stopped working, so the next request asks the server again. */
+export const forgetMediaUrl = (mediaId: string) => void cache.delete(`${mediaId}:false`);

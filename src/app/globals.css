@@ -3,56 +3,91 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* ── ChatWhisper design tokens ─────────────────────────────────────────
-   Warm paper and ink neutrals with a single restrained accent, "ember". */
+   "Tide": pearl and ice blue by day, graphite and midnight blue by night,
+   with one deep azure accent. Translucent materials sit over the wallpaper. */
 :root {
   color-scheme: light;
-  --canvas: #f4f2ee;
-  --surface: #fdfcfa;
-  --raised: #efece6;
-  --hover: #e9e5de;
-  --line: #e2ddd5;
-  --line-strong: #cbc4b9;
-  --ink: #1c1a17;
-  --muted: #58524b;
-  --faint: #746d64;
-  --accent: #b24724;
-  --accent-hover: #983a1b;
-  --accent-ink: #fffaf7;
-  --accent-text: #a23f1f;
-  --accent-soft: #f5e3da;
-  --own: #f3e0d4;
-  --own-line: #e9cfc0;
-  --online: #2f8059;
-  --danger: #b0271f;
-  --danger-soft: #f8e4e1;
-  --highlight: #f6d77a;
-  --shadow: 0 1px 2px rgb(40 30 20 / 0.05), 0 12px 32px -12px rgb(40 30 20 / 0.18);
+  --canvas: #e9edf5;
+  --surface: #fbfcfe;
+  --raised: #edf1f7;
+  --hover: rgb(34 56 96 / 0.06);
+  --line: rgb(34 52 86 / 0.11);
+  --line-strong: #b9c3d3;
+  --ink: #131823;
+  --muted: #444d60;
+  --faint: #545e72;
+  --accent: #2a60c4;
+  --accent-hover: #2252ab;
+  --accent-ink: #ffffff;
+  --accent-text: #1c4ea9;
+  --accent-soft: rgb(42 96 196 / 0.12);
+  --own: #2a5fc0;
+  --other: #ffffff;
+  --online: #1d8557;
+  --danger: #b02a26;
+  --danger-soft: #fbe7e6;
+  --highlight: #ffe08a;
+  --shadow: 0 1px 2px rgb(22 38 66 / 0.06), 0 14px 36px -14px rgb(22 38 66 / 0.28);
+
+  /* Materials */
+  --glass: rgb(255 255 255 / 0.62);
+  --glass-strong: rgb(249 251 254 / 0.78);
+  --glass-solid: #f8fafd;
+  --glass-edge: rgb(255 255 255 / 0.8);
+  --glass-line: rgb(40 60 100 / 0.11);
+  --glass-shadow: 0 1px 1px rgb(22 38 66 / 0.04), 0 10px 30px -12px rgb(22 38 66 / 0.2);
+  --veil: rgb(246 248 252 / 0.46);
+  --bubble-shadow: 0 1px 1.5px rgb(22 38 66 / 0.1);
+
+  --wallpaper-image: url('/wallpapers/tide-light.svg');
+  --message-size: 15px;
 }
 
 .dark {
   color-scheme: dark;
-  --canvas: #121110;
-  --surface: #191816;
-  --raised: #22201e;
-  --hover: #2a2825;
-  --line: #2e2b28;
-  --line-strong: #47423d;
-  --ink: #f1ede7;
-  --muted: #b9b2a8;
-  --faint: #958e84;
-  --accent: #e57a52;
-  --accent-hover: #ee8d68;
-  --accent-ink: #1f0d05;
-  --accent-text: #f09572;
-  --accent-soft: #3a241a;
-  --own: #3a251b;
-  --own-line: #4d3224;
-  --online: #58b98a;
-  --danger: #f2857c;
-  --danger-soft: #3c1f1c;
-  --highlight: #7a5c12;
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 16px 40px -12px rgb(0 0 0 / 0.6);
+  --canvas: #0d111a;
+  --surface: #171c27;
+  --raised: #202735;
+  --hover: rgb(178 204 255 / 0.08);
+  --line: rgb(178 204 255 / 0.11);
+  --line-strong: #3d475b;
+  --ink: #ecf0f8;
+  --muted: #b8c1d2;
+  --faint: #a0abc0;
+  --accent: #3a70d0;
+  --accent-hover: #4a80de;
+  --accent-ink: #ffffff;
+  --accent-text: #92baff;
+  --accent-soft: rgb(92 148 255 / 0.18);
+  --own: #2b58a9;
+  --other: #232b3a;
+  --online: #4ac48c;
+  --danger: #ff938c;
+  --danger-soft: #3a1e22;
+  --highlight: #75590f;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 18px 44px -14px rgb(0 0 0 / 0.7);
+
+  --glass: rgb(30 37 52 / 0.6);
+  --glass-strong: rgb(21 27 39 / 0.76);
+  --glass-solid: #171c27;
+  --glass-edge: rgb(190 212 255 / 0.07);
+  --glass-line: rgb(178 204 255 / 0.12);
+  --glass-shadow: 0 1px 1px rgb(0 0 0 / 0.3), 0 12px 32px -12px rgb(0 0 0 / 0.6);
+  --veil: rgb(11 14 22 / 0.4);
+  --bubble-shadow: 0 1px 1.5px rgb(0 0 0 / 0.35);
+
+  --wallpaper-image: url('/wallpapers/tide-dark.svg');
 }
+
+/* Wallpapers are small local drawings; the choice is saved on this device. */
+:root[data-wallpaper='silk'] { --wallpaper-image: url('/wallpapers/silk-light.svg'); }
+:root.dark[data-wallpaper='silk'] { --wallpaper-image: url('/wallpapers/silk-dark.svg'); }
+:root[data-wallpaper='contour'] { --wallpaper-image: url('/wallpapers/contour-light.svg'); }
+:root.dark[data-wallpaper='contour'] { --wallpaper-image: url('/wallpapers/contour-dark.svg'); }
+:root[data-wallpaper='ridge'] { --wallpaper-image: url('/wallpapers/ridge-light.svg'); }
+:root.dark[data-wallpaper='ridge'] { --wallpaper-image: url('/wallpapers/ridge-dark.svg'); }
+:root[data-wallpaper='plain'], :root.dark[data-wallpaper='plain'] { --wallpaper-image: none; }
+:root[data-text='large'] { --message-size: 17px; }
 
 @theme inline {
   --color-canvas: var(--canvas);
@@ -70,16 +105,18 @@
   --color-accent-text: var(--accent-text);
   --color-accent-soft: var(--accent-soft);
   --color-own: var(--own);
-  --color-own-line: var(--own-line);
+  --color-other: var(--other);
   --color-online: var(--online);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
   --color-highlight: var(--highlight);
   --shadow-float: var(--shadow);
+  --shadow-bubble: var(--bubble-shadow);
   --font-sans: 'Instrument Sans Variable', ui-sans-serif, system-ui, sans-serif;
-  --radius-control: 8px;
-  --radius-surface: 12px;
-  --radius-bubble: 15px;
+  --radius-control: 11px;
+  --radius-surface: 15px;
+  --radius-bubble: 19px;
+  --radius-panel: 21px;
 }
 
 @layer base {
@@ -87,29 +124,102 @@
     -webkit-text-size-adjust: 100%;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
+    background: var(--canvas);
   }
   body {
-    background: var(--canvas);
     color: var(--ink);
     font-family: var(--font-sans);
     font-size: 15px;
     line-height: 1.45;
   }
+  /* A fixed layer rather than background-attachment, which stutters on phones. */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background: var(--canvas) var(--wallpaper-image) center / cover no-repeat;
+  }
   h1, h2, h3 { letter-spacing: -0.018em; text-wrap: balance; }
   button, [role='button'], summary { cursor: pointer; }
   button:disabled { cursor: not-allowed; }
-  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  :focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
   ::selection { background: var(--accent-soft); }
-  mark { background: var(--highlight); color: inherit; border-radius: 2px; }
+  mark { background: var(--highlight); color: var(--ink); border-radius: 3px; }
   dialog { color: inherit; }
-  dialog::backdrop { background: rgb(15 10 8 / 0.42); }
+  dialog::backdrop { background: rgb(8 12 22 / 0.4); }
 }
 
 @layer components {
+  /* ── Materials ──────────────────────────────────────────────────────
+     .glass        floating controls: rail, headers, composer
+     .glass-strong menus, dialogs and anywhere more text sits on the material */
+  .glass, .glass-strong {
+    border: 1px solid var(--glass-line);
+    box-shadow: inset 0 1px 0 var(--glass-edge), var(--glass-shadow);
+    -webkit-backdrop-filter: blur(22px) saturate(1.7);
+    backdrop-filter: blur(22px) saturate(1.7);
+  }
+  .glass { background-color: var(--glass); }
+  .glass-strong { background-color: var(--glass-strong); }
+
+  /* A screen's main area: full bleed and unblurred on phones, a floating pane on wider screens.
+     .panel-chat is never blurred, so the wallpaper stays sharp behind a conversation. */
+  .panel { background-color: var(--glass-strong); }
+  .panel-chat { background-color: var(--veil); }
+  @media (min-width: 48rem) {
+    .panel, .panel-chat {
+      border: 1px solid var(--glass-line);
+      border-radius: var(--radius-panel);
+      box-shadow: inset 0 1px 0 var(--glass-edge), var(--glass-shadow);
+      overflow: hidden;
+    }
+    .panel {
+      -webkit-backdrop-filter: blur(22px) saturate(1.7);
+      backdrop-filter: blur(22px) saturate(1.7);
+    }
+  }
+
+  /* The open conversation in the list is filled with the accent, like a desktop selection. */
+  @media (min-width: 48rem) {
+    .row-selected {
+      --ink: #ffffff;
+      --muted: rgb(255 255 255 / 0.92);
+      --faint: rgb(255 255 255 / 0.86);
+      --accent-text: #ffffff;
+      --line-strong: rgb(255 255 255 / 0.35);
+      color: #ffffff;
+      background: var(--own);
+    }
+    .row-selected .row-badge { background: #ffffff; color: var(--own); }
+    .row-selected .avatar-dot { border-color: var(--own); }
+    .row-selected:focus-visible { outline-color: var(--accent); }
+  }
+
+  /* Own messages restate the palette, so quotes, files and players inside stay legible. */
+  .bubble-own {
+    --ink: #ffffff;
+    --muted: rgb(255 255 255 / 0.93);
+    --faint: rgb(255 255 255 / 0.85);
+    --accent: #ffffff;
+    --accent-ink: var(--own);
+    --accent-text: #ffffff;
+    --accent-soft: rgb(255 255 255 / 0.2);
+    --canvas: rgb(255 255 255 / 0.15);
+    --raised: rgb(255 255 255 / 0.15);
+    --line-strong: rgb(255 255 255 / 0.42);
+    --danger: #ffffff;
+    background: var(--own);
+    color: #ffffff;
+  }
+  .bubble-own :focus-visible { outline-color: #ffffff; }
+  .bubble-own mark { color: #131823; background: #ffe08a; }
+  .message-text { font-size: var(--message-size); line-height: 1.42; }
+
   .field {
     width: 100%;
-    min-height: 42px;
-    padding: 9px 12px;
+    min-height: 44px;
+    padding: 10px 13px;
     border-radius: var(--radius-control);
     border: 1px solid var(--line-strong);
     background: var(--surface);
@@ -120,14 +230,51 @@
   .field::placeholder { color: var(--faint); }
   .field:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
   .field[aria-invalid='true'] { border-color: var(--danger); }
+
   .scroll-area { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
   .pb-safe { padding-bottom: env(safe-area-inset-bottom); }
   .pt-safe { padding-top: env(safe-area-inset-top); }
-  .skeleton { background: var(--raised); border-radius: 6px; animation: pulse 1.6s ease-in-out infinite; }
+  .skeleton { background: var(--raised); border-radius: 7px; animation: pulse 1.6s ease-in-out infinite; }
+
+  /* Labels beside the navigation rail's icons. */
+  .tip { position: relative; }
+  .tip::after {
+    content: attr(data-tip);
+    position: absolute;
+    left: calc(100% + 14px);
+    top: 50%;
+    translate: 0 -50%;
+    padding: 5px 10px;
+    border-radius: 8px;
+    background: var(--ink);
+    color: var(--surface);
+    font-size: 12.5px;
+    font-weight: 500;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    z-index: 40;
+    transition: opacity 90ms;
+  }
+  @media (hover: hover) { .tip:hover::after { opacity: 1; transition-delay: 250ms; } }
+  .tip:focus-visible::after { opacity: 1; }
 }
 
-@keyframes pulse { 50% { opacity: 0.5; } }
-@keyframes slide-in { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+/* Solid materials where blur is unavailable, unwanted or too costly. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root, :root.dark { --glass: var(--glass-solid); --glass-strong: var(--glass-solid); }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root, :root.dark { --glass: var(--glass-solid); --glass-strong: var(--glass-solid); --veil: var(--glass-solid); }
+  .glass, .glass-strong, .panel { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+}
+:root[data-transparency='reduced'], :root.dark[data-transparency='reduced'] { --glass: var(--glass-solid); --glass-strong: var(--glass-solid); }
+:root[data-transparency='reduced'] :is(.glass, .glass-strong, .panel) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+@media (prefers-contrast: more) {
+  :root { --line: rgb(20 30 52 / 0.35); --glass-line: rgb(20 30 52 / 0.4); --faint: #2f3749; }
+  :root.dark { --line: rgb(200 218 255 / 0.4); --glass-line: rgb(200 218 255 / 0.45); --faint: #ccd5e6; }
+}
+
 /* The browser's clear button in search fields, drawn in the interface's own colour. */
 input[type='search']::-webkit-search-cancel-button {
   appearance: none;
@@ -138,11 +285,15 @@ input[type='search']::-webkit-search-cancel-button {
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
+@keyframes pulse { 50% { opacity: 0.5; } }
+@keyframes slide-in { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes rise { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
-@keyframes typing { 0%, 60%, 100% { opacity: 0.3; transform: none; } 30% { opacity: 1; transform: translateY(-2px); } }
+@keyframes drop { from { transform: translateY(-8px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes typing { 0%, 60%, 100% { opacity: 0.35; transform: none; } 30% { opacity: 1; transform: translateY(-3px); } }
 
 @utility animate-screen { animation: slide-in 220ms cubic-bezier(0.22, 1, 0.36, 1); }
 @utility animate-rise { animation: rise 180ms cubic-bezier(0.22, 1, 0.36, 1); }
+@utility animate-drop { animation: drop 180ms cubic-bezier(0.22, 1, 0.36, 1); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

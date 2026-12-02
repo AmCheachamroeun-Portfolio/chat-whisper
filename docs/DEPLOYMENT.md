@@ -1,6 +1,18 @@
 # Deployment
 
-Nothing is deployed automatically. These are the steps for deploying to Vercel yourself. They have not been rehearsed against a real account.
+The repository owner has deployed the app to Vercel. These steps describe doing it, and releasing changes. Nothing here runs by itself from a build.
+
+If your Vercel project is connected to the GitHub repository, **pushing to the production branch deploys the site**.
+
+## Releasing the 30 November 2026 changes
+
+1. Run `npm run check`, `npm run test:rules` and `npm run test:e2e:emulator` on your computer.
+2. Review the difference in `firestore.rules` (two additions: replies may not quote deleted words; `mirrorRepairs` is closed to browsers).
+3. Deploy the rules: `npx firebase deploy --only firestore:rules`. Indexes and Realtime Database rules did not change.
+4. Commit and push, or deploy the app your usual way. No environment variables changed.
+5. Work through "Check after deploying" below.
+
+The new app code works with the old rules, so the order of steps 3 and 4 is not critical; the new protection against quoting deleted words applies only after step 3.
 
 ## Before you deploy
 

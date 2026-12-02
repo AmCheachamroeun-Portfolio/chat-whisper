@@ -1,5 +1,5 @@
 import 'server-only';
-import { FieldValue, Timestamp, type Transaction, type DocumentReference } from 'firebase-admin/firestore';
+import { FieldValue, Timestamp, type DocumentData, type DocumentReference, type Transaction } from 'firebase-admin/firestore';
 import type { NotificationType, SystemEvent, GroupRole } from '@/types/models';
 import { adminDb } from '../firebase-admin';
 
@@ -80,4 +80,19 @@ export function notify(
     read: false,
     createdAt: FieldValue.serverTimestamp(),
   });
+}
+
+/**
+ * Moves a sender's read position past messages the server wrote on their behalf,
+ * but only if nothing older was still unread. Call after all transaction reads.
+ */
+export function advanceIfCaughtUp(
+  tx: Transaction,
+  memberRef: DocumentReference,
+  member: DocumentData | undefined,
+  countBefore: number,
+  added: number,
+) {
+  if (!member || (member.readCount ?? 0) < countBefore) return;
+  tx.update(memberRef, { readCount: countBefore + added, lastReadAt: FieldValue.serverTimestamp() });
 }

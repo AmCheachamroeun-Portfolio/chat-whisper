@@ -1,5 +1,5 @@
 import type { Message, PublicProfile } from '@/types/models';
-import { displayNameOf } from '@/features/profile/profiles';
+import { displayNameOf } from '@/features/profile/names';
 
 export function systemText(message: Message, uid: string, profiles: Record<string, PublicProfile | null>): string {
   if (!message.system) return message.text;

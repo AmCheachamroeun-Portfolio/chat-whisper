@@ -17,7 +17,7 @@ There is no separate backend and no custom socket server.
 
 ## Layers
 
-- `app/` — routes. `(marketing)` landing page, `(auth)` account screens, `(app)` signed-in screens, `api/` handlers.
+- `app/` — routes. `(marketing)` landing page, `(auth)` account screens, `(app)` signed-in screens, `demo/` guest demo, `api/` handlers.
 - `features/<name>/` — one folder per feature with its screens, hooks and data access.
 - `server/` — marked `server-only`, so importing it into browser code fails the build. `http.ts` wraps every handler; `services/` holds the business rules.
 - `lib/` — configuration, validation schemas shared by both sides, IndexedDB.
@@ -39,7 +39,8 @@ Messages are sent one at a time, 350 ms apart (the rules reject bursts under 300
 ## Receiving
 
 - The list uses live **listeners** (subscriptions that push changes) for conversations, your per-conversation settings, your read positions and notifications.
-- Only the open chat listens to messages (latest 30) and members. Older pages load on demand.
+- Only the open chat listens to messages and members. The message window starts at the latest 30 and grows with new arrivals, up to 120. Older pages load on demand; up to four stay live and further pages are read once.
+- Pinned (up to 20) and directly opened conversations outside the loaded list get their own listener, so they do not disappear.
 - Local pending, cached and server copies merge by message ID.
 
 ## Read state
@@ -49,6 +50,10 @@ Each conversation counts its messages; each member stores how many they have rea
 ## Presence and typing
 
 Held in the Realtime Database, which can run an action when a connection drops. Each tab adds its own connection entry, so you stay online while any tab remains. Its rules cannot read Firestore, so the server mirrors just membership, who may see whose presence, and blocks. If a read is refused, the browser asks the server (at most once per page load) to rebuild its entries.
+
+## Membership mirror
+
+Firestore is the authority on who belongs to a conversation. After a change, the server writes the Realtime Database mirror from what Firestore says **at that moment**, then checks nothing changed meanwhile, so a slow older request cannot restore access a newer one removed. It retries three times. If it still fails, the conversation is noted in `mirrorRepairs` and a later membership-related request finishes the job.
 
 ## Offline storage
 
@@ -65,6 +70,23 @@ Zustand stores hold the session, workspace lists, outbox, drafts, profile cache,
 
 `sign` (permission check, media record) → browser uploads straight to Cloudinary → `complete` (server asks Cloudinary what actually arrived, enforces size) → message references the record → rules require the record to belong to the sender and conversation. Viewing goes through `GET /api/media/{id}`.
 
+## One interface, two data sources
+
+The message list, composer, thread header and media viewer are **view components**: they receive data and callbacks and know nothing about Firebase. Two small interfaces connect them to data:
+
+| Interface | App | Demo |
+| --- | --- | --- |
+| `ComposerDriver` (drafts, typing, upload, send, edit) | `use-composer-driver.ts` | `demo/use-demo-actions.ts` |
+| `MediaSource` (links to attachments) | signed links from the server | local files and object URLs |
+
+`tests/unit/demo.test.ts` follows the demo's imports and fails if they ever reach Firebase, Cloudinary, the server code, IndexedDB or sign-in.
+
 ## Design
 
-Tokens (colours, radius, shadow) are CSS variables in `app/globals.css`, with light and dark values. Typeface: Instrument Sans, served by the app. Accent: a warm ember. Icons: Lucide; emoji appear only as message content.
+Tokens (colours, radius, shadow) are CSS variables in `app/globals.css`, with light and dark values. Typeface: Instrument Sans, served by the app. Accent: a calm blue. Icons: Lucide; emoji appear only as message content.
+
+**Materials.** Frosted glass is used for floating chrome (navigation rail, tab bar, headers, composer, menus, panels), never behind message text in bulk. It becomes solid when the browser cannot blur, when reduced transparency or higher contrast is requested, when chosen in Appearance, and on devices reporting 2 GB of memory or 2 processor cores or fewer.
+
+**Wallpapers** are eight small SVG files in `public/wallpapers/` (about 1–2.5 KB each, a light and dark version of Tide, Silk, Contour and Ridge), plus "Plain". The choice, text size and transparency are stored in `localStorage` under `cw:appearance` and applied before the first paint (`lib/theme.ts`).
+
+**Shortcuts** (`features/shortcuts/`) press the same visible controls a pointer would, so they cannot do anything the screen does not offer.

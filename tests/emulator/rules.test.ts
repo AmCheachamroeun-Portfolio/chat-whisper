@@ -68,6 +68,17 @@ function send(db: Firestore, uid: string, id: string, extra: Record<string, unkn
 
 const messageRef = (db: Firestore, id = 'seed') => doc(db, 'conversations', CID, 'messages', id);
 
+describe('quoting messages', () => {
+  const reply = (preview: string) => ({ replyTo: { id: 'seed', senderId: 'bob', type: 'text', preview } });
+
+  it('will not copy words out of a deleted message', async () => {
+    await env.withSecurityRulesDisabled((c) =>
+      updateDoc(messageRef(c.firestore() as unknown as Firestore), { text: '', deletedAt: Timestamp.now() }));
+    await assertFails(send(as('alice'), 'alice', 'm1', reply('hello')));
+    await assertSucceeds(send(as('alice'), 'alice', 'm2', reply('Message deleted')));
+  });
+});
+
 describe('conversation access', () => {
   it('lets members read and keeps everyone else out', async () => {
     await assertSucceeds(getDoc(doc(as('alice'), 'conversations', CID)));

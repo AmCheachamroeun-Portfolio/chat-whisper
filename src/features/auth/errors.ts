@@ -24,6 +24,21 @@ export function authErrorMessage(error: unknown): string {
   return MESSAGES[code] ?? 'Something went wrong. Try again.';
 }
 
-/** Only same-site paths may be used as a post-sign-in destination. */
-export const safeNextPath = (next: string | null): string =>
-  next && /^\/(?![/\\])/.test(next) ? next : '/chats';
+const PLACEHOLDER_ORIGIN = 'https://same-site.invalid';
+
+/**
+ * Only same-site paths may be used as a post-sign-in destination. The check parses
+ * the value the way a browser would, which drops tabs and newlines and treats
+ * backslashes as slashes, so "/\t/other.example" cannot slip through.
+ */
+export function safeNextPath(next: string | null): string {
+  const fallback = '/chats';
+  if (!next || !next.startsWith('/') || /[\u0000-\u001f\\]/.test(next)) return fallback;
+  try {
+    const url = new URL(next, PLACEHOLDER_ORIGIN);
+    if (url.origin !== PLACEHOLDER_ORIGIN || url.pathname.startsWith('//')) return fallback;
+    return `${url.pathname}${url.search}${url.hash}`;
+  } catch {
+    return fallback;
+  }
+}

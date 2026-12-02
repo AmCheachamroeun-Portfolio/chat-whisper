@@ -31,10 +31,10 @@ export function Dialog({ open, onClose, title, children, footer }: {
       aria-labelledby={titleId}
       onCancel={(e) => { e.preventDefault(); onClose(); }}
       onClick={(e) => { if (e.target === ref.current) onClose(); }}
-      className="m-auto max-h-[85dvh] w-[min(420px,calc(100vw-24px))] rounded-[16px] border border-line bg-surface p-0 shadow-float"
+      className="glass-strong animate-rise m-auto max-h-[85dvh] w-[min(430px,calc(100vw-24px))] rounded-panel p-0"
     >
       <div className="flex max-h-[85dvh] flex-col">
-        <div className="flex items-center justify-between py-2 pr-2 pl-5">
+        <div className="flex items-center justify-between pt-3 pr-3 pb-2 pl-5">
           <h2 id={titleId} className="text-[17px] font-semibold">{title}</h2>
           <IconButton label="Close" onClick={onClose}><X className="size-5" /></IconButton>
         </div>

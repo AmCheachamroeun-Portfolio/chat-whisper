@@ -21,6 +21,9 @@ export const LIMITS = {
   forwardTargets: 5,
 } as const;
 
+/** Shown wherever the words of a deleted message used to be. */
+export const DELETED_PREVIEW = 'Message deleted';
+
 export const IMAGE_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'] as const;
 export const AUDIO_MIME_TYPES = ['audio/webm', 'audio/mp4', 'audio/ogg', 'audio/mpeg', 'audio/aac'] as const;
 

@@ -25,7 +25,7 @@ export function PersonRow({ profile, query = '', trailing, subtitle, href }: {
   return (
     <div className="flex min-h-15 items-center gap-2">
       {href ? (
-        <Link href={href} className="flex min-w-0 flex-1 items-center gap-3 rounded-surface p-2 hover:bg-raised">{body}</Link>
+        <Link href={href} className="flex min-w-0 flex-1 items-center gap-3 rounded-surface p-2 transition-colors hover:bg-hover">{body}</Link>
       ) : (
         <div className="flex min-w-0 flex-1 items-center gap-3 p-2">{body}</div>
       )}

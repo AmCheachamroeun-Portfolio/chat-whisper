@@ -1,6 +1,8 @@
 # Security
 
-> The database rules have tests (`tests/emulator/`) that **have not been run**. Run `npm run test:rules` and fix any failures before real people use the app.
+> The database rules and server logic have tests against Firebase emulators (`tests/emulator/`) that **have not been run**. Run `npm run test:rules` and fix any failures before relying on them.
+>
+> `firestore.rules` changed on 30 November 2026 and the change **is not deployed** by anything in this repository.
 
 ## Principles
 
@@ -17,6 +19,8 @@
 | Changing another person's message | Only the sender may edit; reactions may change only your own entry |
 | Making yourself admin | Clients cannot write roles; the server applies role rules |
 | Messaging after a block | Direct conversation is locked; rules refuse new messages; new chats and group invitations are refused |
+| Quoting the words of a deleted message | Server replaces them in existing replies; updated rules refuse new quotes of them |
+| Being sent to another site after sign-in | The "return to" address must be a path on this site |
 | Seeing someone's email | Stored only in the private `users` document |
 | Downloading the user directory in one query | Profile queries capped at 20 (it can still be paged through) |
 | Attaching another person's file | Rules check the media record's owner, conversation, type and size |
@@ -41,6 +45,20 @@ Content Security Policy, HSTS, `nosniff`, framing denied, strict referrer, restr
 
 **Trade-off:** the policy allows inline scripts, which Next.js and the theme setup need without per-request nonces. This weakens protection if an injection bug existed. To tighten it, generate a nonce in Next.js middleware (the `proxy` file) and render pages dynamically.
 
+## Fixed in the 30 November 2026 review
+
+Each has a unit test that fails on the earlier code. Tests needing the Firestore emulator were added but not run.
+
+| Problem | Fix |
+| --- | --- |
+| A crafted sign-in link could send people to another website (open redirect) | `safeNextPath` accepts only same-site paths |
+| A failed mirror update could leave a removed group member able to see presence and typing, permanently | Mirror is rebuilt from current data, retried, and queued for repair |
+| A deleted message's words stayed in reply previews | Server scrubs replies; rules refuse new quotes |
+
+## Abandoned uploads (not implemented)
+
+A file uploaded but never sent keeps its `media` record with `status` other than attached. A safe cleanup would: run only from a trusted server job; select records older than 48 hours that never became ready, or are ready but referenced by no message; re-check the reference immediately before deleting; log what it would delete (a dry run) before deleting anything; and work in small batches. It needs a way to know whether a ready record is referenced (for example, marking records when a message is created). Nothing in the app deletes media this way today.
+
 ## Secrets
 
 - Admin and Cloudinary secrets are read only in server code, never prefixed `NEXT_PUBLIC_`.
@@ -59,11 +77,11 @@ Signing out deletes cached messages, drafts and the unsent queue. If another tab
 - No device or session list.
 - Blocking does not separate people inside groups they already share.
 - The conversation preview text and a reply's quoted text are limited in length but not verified against the original message.
-- Presence and typing depend on a server-maintained mirror; a failed removal could leave stale access to those two signals (not to messages).
+- Presence and typing depend on a server-maintained mirror. A queued repair runs on the next membership-related request, not on a timer, so stale access to those two signals (never messages) can last until then. Memberships left stale before this fix are repaired only when that conversation next changes or the browser asks for a presence repair.
 
 ## Dependency warnings
 
-On 29 November 2026, `npm audit --omit=dev` reported 4 high-severity entries, all caused by one library: `@grpc/grpc-js` 1.9, which the Firebase web SDK pins for its Node build. The two advisories concern gRPC server and certificate features that this app does not call; the browser does not use gRPC, and server code uses a newer copy. Development tools report further warnings. Re-check after updating `firebase`. Do not run `npm audit fix --force`: it would downgrade Firebase to an old major version.
+On 29 November 2026, `npm audit --omit=dev` reported 4 high-severity entries, all caused by one library: `@grpc/grpc-js` 1.9, which the Firebase web SDK pins for its Node build. The two advisories concern gRPC server and certificate features that this app does not call; the browser does not use gRPC, and server code uses a newer copy. Development tools report further warnings. Checked again on 30 November 2026 with the same result. Re-check after updating `firebase`. Do not run `npm audit fix --force`: it would downgrade Firebase to an old major version.
 
 ## Reporting
 

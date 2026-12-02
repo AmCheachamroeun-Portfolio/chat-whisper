@@ -45,17 +45,17 @@ export function ContactsScreen() {
 
   const section = (title: string, list: PublicProfile[]) => list.length > 0 && (
     <section className="mt-6">
-      <h2 className="mb-1 px-2 text-[13px] font-semibold text-muted">{title}</h2>
-      <ul>{list.map(row)}</ul>
+      <h2 className="mb-2 px-3 text-[13px] font-semibold text-muted">{title}</h2>
+      <ul className="rounded-[18px] border border-line bg-surface/85 px-1">{list.map(row)}</ul>
     </section>
   );
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col bg-surface">
+    <div className="panel flex min-w-0 flex-1 flex-col">
       <PageHeader title="Contacts" />
       <div className="scroll-area flex-1">
         <div className="mx-auto max-w-xl px-3 py-4">
-          <input type="search" className="field" autoCapitalize="none" placeholder="Search contacts, or find people by username" aria-label="Search contacts and people" value={term} onChange={(e) => setTerm(e.target.value)} />
+          <input type="search" data-shortcut="search" className="field !rounded-full" autoCapitalize="none" placeholder="Search names or usernames" aria-label="Search contacts and people" value={term} onChange={(e) => setTerm(e.target.value)} />
           {contacts === null ? <RowSkeletons count={4} /> : (
             <>
               {!needle && section('Recent', recent)}

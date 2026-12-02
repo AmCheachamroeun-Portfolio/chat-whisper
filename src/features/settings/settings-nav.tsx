@@ -28,16 +28,16 @@ export function SettingsShell({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false);
 
   return (
-    <div className="flex min-w-0 flex-1">
-      <div className={cn('flex w-full min-w-0 flex-col bg-surface md:w-64 md:shrink-0 md:border-r md:border-line', !index && 'hidden md:flex')}>
+    <div className="flex min-w-0 flex-1 md:gap-2.5">
+      <div className={cn('panel flex w-full min-w-0 flex-col md:w-[17rem] md:shrink-0', !index && 'hidden md:flex')}>
         <PageHeader title="Settings" />
         <nav aria-label="Settings sections" className="scroll-area flex-1 p-2">
           <ul>
             {SETTINGS.map(({ href, label, icon: Icon }) => (
               <li key={href}>
                 <Link href={href} aria-current={pathname === href ? 'page' : undefined}
-                  className={cn('flex h-12 items-center gap-3 rounded-control px-3 md:h-10', pathname === href ? 'bg-raised font-semibold' : 'hover:bg-raised')}>
-                  <Icon className="size-[18px] text-muted" strokeWidth={1.7} aria-hidden="true" />
+                  className={cn('flex h-12 items-center gap-3 rounded-[13px] px-2.5 transition-colors md:h-11', pathname === href ? 'row-selected font-semibold max-md:bg-hover' : 'hover:bg-hover')}>
+                  <span className="flex size-7.5 items-center justify-center rounded-[9px] bg-accent-soft text-accent-text"><Icon className="size-[17px]" strokeWidth={1.75} aria-hidden="true" /></span>
                   <span className="flex-1">{label}</span>
                   <ChevronRight className="size-4 text-faint md:hidden" aria-hidden="true" />
                 </Link>
@@ -45,12 +45,12 @@ export function SettingsShell({ children }: { children: ReactNode }) {
             ))}
           </ul>
           <button type="button" onClick={() => (unsent ? setConfirm(true) : void logOut())}
-            className="mt-3 flex h-12 w-full items-center gap-3 rounded-control border-t border-line px-3 text-left text-danger hover:bg-danger-soft md:h-11">
-            <LogOut className="size-[18px]" strokeWidth={1.7} aria-hidden="true" />Sign out
+            className="mt-3 flex h-12 w-full items-center gap-3 rounded-[13px] px-2.5 text-left text-danger hover:bg-danger-soft md:h-11">
+            <span className="flex size-7.5 items-center justify-center"><LogOut className="size-[17px]" strokeWidth={1.75} aria-hidden="true" /></span>Sign out
           </button>
         </nav>
       </div>
-      <div className={cn('min-w-0 flex-1 flex-col bg-canvas', index ? 'hidden md:flex' : 'flex')}>
+      <div className={cn('panel min-w-0 flex-1 flex-col', index ? 'hidden md:flex' : 'flex')}>
         {children}
       </div>
       <ConfirmDialog open={confirm} title="Sign out with unsent messages?" confirmLabel="Sign out" loading={busy}
@@ -63,9 +63,7 @@ export function SettingsShell({ children }: { children: ReactNode }) {
 export function SettingsPage({ title, children }: { title: string; children: ReactNode }) {
   return (
     <>
-      <div className="bg-surface">
-        <PageHeader title={title} leading={<Link href="/settings" aria-label="Back to settings" className="-ml-2 flex size-10 items-center justify-center md:hidden"><ChevronLeft className="size-6" /></Link>} />
-      </div>
+      <PageHeader title={title} leading={<Link href="/settings" aria-label="Back to settings" className="-ml-2 flex size-10 items-center justify-center rounded-full text-accent-text hover:bg-hover md:hidden"><ChevronLeft className="size-6" /></Link>} />
       <div className="scroll-area pb-safe flex-1">
         <div className="mx-auto max-w-xl space-y-6 px-4 py-6">{children}</div>
       </div>
@@ -76,8 +74,8 @@ export function SettingsPage({ title, children }: { title: string; children: Rea
 export function Group({ title, children }: { title?: string; children: ReactNode }) {
   return (
     <section>
-      {title && <h2 className="mb-2 text-[13px] font-semibold text-muted">{title}</h2>}
-      <div className="rounded-surface border border-line bg-surface px-4">{children}</div>
+      {title && <h2 className="mb-2 px-4 text-[13px] font-semibold text-muted">{title}</h2>}
+      <div className="rounded-[18px] border border-line bg-surface/85 px-4">{children}</div>
     </section>
   );
 }

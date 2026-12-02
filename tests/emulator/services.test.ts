@@ -2,10 +2,10 @@
  * Server services against the Firebase Emulator Suite. Run with `npm run test:rules`.
  */
 import { beforeEach, describe, expect, it } from 'vitest';
-import { adminDb } from '@/server/firebase-admin';
+import { adminDb, adminRtdb } from '@/server/firebase-admin';
 import { enforceRateLimit, RATE_LIMITS } from '@/server/rate-limit';
 import { setBlocked } from '@/server/services/account';
-import { openDirectConversation } from '@/server/services/conversations';
+import { openDirectConversation, repairMirror } from '@/server/services/conversations';
 import { createGroup, groupAction } from '@/server/services/groups';
 import { deleteMessage, forwardMessage } from '@/server/services/messages';
 import { createProfile, isUsernameAvailable } from '@/server/services/profiles';
@@ -97,6 +97,30 @@ describe('message actions', () => {
     await forwardMessage('alice', request);
     await forwardMessage('alice', request);
     expect((await conversation(to)).messageCount).toBe(1);
+  });
+});
+
+describe('follow-up clean-up', () => {
+  it('removes quoted words when the original is deleted', async () => {
+    const { conversationId: cid } = await openDirectConversation('alice', 'bob');
+    await seedMessage(cid, 'm', 'alice');
+    await adminDb().doc(`conversations/${cid}/messages/r`).set({
+      senderId: 'bob', type: 'text', text: 'yes', deletedAt: null, attachment: null,
+      replyTo: { id: 'm', senderId: 'alice', type: 'text', preview: 'hi' },
+    });
+    await deleteMessage('alice', cid, 'm');
+    expect((await adminDb().doc(`conversations/${cid}/messages/r`).get()).data()!.replyTo.preview).toBe('Message deleted');
+  });
+
+  it('revokes access left behind for a removed member', async () => {
+    const { conversationId: cid } = await createGroup('alice', { name: 'Crew', description: '', memberIds: ['bob', 'cara'] });
+    await groupAction('alice', cid, { action: 'removeMember', memberId: 'cara' });
+    // Simulate a mirror write that was lost.
+    await adminRtdb().ref().update({ [`members/${cid}/cara`]: true, [`access/alice/cara/${cid}`]: true });
+    await repairMirror('alice');
+    expect((await adminRtdb().ref(`members/${cid}/cara`).get()).exists()).toBe(false);
+    expect((await adminRtdb().ref(`access/alice/cara/${cid}`).get()).exists()).toBe(false);
+    expect((await adminRtdb().ref(`access/alice/bob/${cid}`).get()).exists()).toBe(true);
   });
 });
 

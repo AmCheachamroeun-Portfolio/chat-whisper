@@ -37,6 +37,7 @@ package-lock.json
 
 # Binary assets
 public/
+portfolio-assets/
 
 # Graphify output, the Obsidian vault and agent settings
 # (prevents the graph from indexing its own output)

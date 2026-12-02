@@ -2,7 +2,7 @@ import 'server-only';
 import { FieldValue } from 'firebase-admin/firestore';
 import { successor } from '@/features/groups/permissions';
 import { adminAuth, adminDb, adminRtdb } from '../firebase-admin';
-import { syncMembership } from '../mirror';
+import { drainMirrorRepairs, syncMembership, withRetry } from '../mirror';
 import { releaseMedia } from './media';
 import { blockRef, conversationRef, profileRef, writeSystemMessages } from './shared';
 
@@ -21,7 +21,8 @@ export async function setBlocked(uid: string, otherId: string, blocked: boolean,
       tx.update(ref, { locked: blocked || reverse!.exists || !otherProfile!.exists });
     }
   });
-  await adminRtdb().ref(`blocks/${uid}/${otherId}`).set(blocked ? true : null);
+  // If this still fails the request errors, so the person knows to try again.
+  await withRetry(() => adminRtdb().ref(`blocks/${uid}/${otherId}`).set(blocked ? true : null));
 }
 
 /** Removes a person from every conversation, then deletes their data and sign-in. Safe to retry. */
@@ -77,5 +78,6 @@ export async function deleteAccount(uid: string) {
   await adminRtdb().ref().update({
     [`status/${uid}`]: null, [`prefs/${uid}`]: null, [`blocks/${uid}`]: null, [`access/${uid}`]: null,
   });
+  await drainMirrorRepairs();
   await adminAuth().deleteUser(uid);
 }

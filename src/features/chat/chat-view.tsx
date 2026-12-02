@@ -1,12 +1,10 @@
 'use client';
 
-import { doc, getDoc } from 'firebase/firestore';
-import { ChevronLeft, Lock, MessagesSquare, PanelRight, Search } from 'lucide-react';
+import { Lock, MessagesSquare } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Avatar } from '@/components/ui/avatar';
-import { buttonClass, IconButton } from '@/components/ui/button';
+import { Button, buttonClass } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { Spinner } from '@/components/ui/spinner';
 import { EmptyState, RowSkeletons } from '@/components/ui/states';
@@ -17,18 +15,20 @@ import { useEntries, useWorkspace, type Entry } from '@/features/conversations/w
 import { displayNameOf, useProfiles } from '@/features/profile/profiles';
 import { usePresence } from '@/features/presence/presence';
 import { useTypers } from '@/features/presence/typing';
-import { firebase } from '@/lib/firebase/client';
 import { api } from '@/services/api';
 import { toastError } from '@/stores/toast';
 import type { Message } from '@/types/models';
 import { formatLastSeen } from '@/utils/format';
 import { Composer } from './composer';
+import { bottomInset, topInset } from './insets';
 import { ForwardDialog } from './forward-dialog';
 import { MessageList } from './message-list';
 import { MessageSearch } from './message-search';
 import { firstUnreadId, mergeMessages } from './model';
-import { outboxMessage, useOutbox } from './outbox';
-import { markRead, setConversationState } from './repository';
+import { discard, outboxMessage, retry, useOutbox } from './outbox';
+import { cachedMessages, markRead, setConversationState, setReaction } from './repository';
+import { ThreadHeader } from './thread-header';
+import { useComposerDriver } from './use-composer-driver';
 import { useMembers, useMessages } from './use-messages';
 
 function Unavailable() {
@@ -42,26 +42,21 @@ function Unavailable() {
 
 export function ChatView({ cid }: { cid: string }) {
   const entry = useEntries().find((e) => e.conversation.id === cid);
-  const { loaded, synced } = useWorkspace();
-  const uid = useUid();
-  // A newly created or very old conversation may not be in the list yet.
-  const [lookup, setLookup] = useState<'pending' | 'missing'>('pending');
-  const raw = useWorkspace((s) => s.conversations.some((c) => c.id === cid));
+  const loaded = useWorkspace((s) => s.loaded);
+  const missing = useWorkspace((s) => !!s.missing[cid]);
 
+  // A very old conversation may not be in the loaded list; this asks for it directly.
   useEffect(() => {
-    if (raw || !synced) return;
-    const timer = setTimeout(() => {
-      getDoc(doc(firebase().db, 'conversations', cid)).then(
-        (s) => { if (!s.exists() || !s.data().memberIds.includes(uid)) setLookup('missing'); },
-        () => setLookup('missing'),
-      );
-    }, 2500);
-    return () => clearTimeout(timer);
-  }, [raw, synced, cid, uid]);
+    useWorkspace.setState({ openId: cid });
+    return () => useWorkspace.setState({ openId: null });
+  }, [cid]);
 
   if (!entry) {
-    if (loaded && lookup === 'missing') return <Unavailable />;
-    return <div className="flex-1 p-4"><RowSkeletons count={4} /></div>;
+    return (
+      <div className="panel-chat flex flex-1 flex-col">
+        {loaded && missing ? <Unavailable /> : <div className="pt-safe p-4"><RowSkeletons count={4} /></div>}
+      </div>
+    );
   }
   return <Thread key={cid} entry={entry} />;
 }
@@ -144,12 +139,17 @@ function Thread({ entry }: { entry: Entry }) {
     setDeleteBusy(true);
     try {
       await api('/api/messages/delete', { body: { conversationId: cid, messageId: deleting!.id } });
+      void history.refresh(deleting!.id);
       setDeleting(null);
     } catch (e) { toastError(e); }
     finally { setDeleteBusy(false); }
   };
 
-  if (history.error === 'denied') return <Unavailable />;
+  const loadSaved = useCallback(() => cachedMessages(cid), [cid]);
+  const composer = useComposerDriver(conversation);
+  const [prefill, setPrefill] = useState<{ text: string; at: number } | null>(null);
+
+  if (history.error === 'denied') return <div className="panel-chat flex flex-1 flex-col"><Unavailable /></div>;
 
   const online = presence?.online;
   const typingText = typers.length === 0 ? null
@@ -161,63 +161,70 @@ function Thread({ entry }: { entry: Entry }) {
     : online ? 'Online' : presence?.lastSeen ? formatLastSeen(presence.lastSeen) : '');
   const iBlocked = !!peerId && !!blocked?.includes(peerId);
 
+  // States that replace the list sit between the floating header and composer.
+  const between = { paddingTop: 'var(--top-inset, 0px)', paddingBottom: 'var(--bottom-inset, 0px)' };
+  const loadingMessages = <div style={between} className="flex flex-1 items-center justify-center"><Spinner size={22} label="Loading messages" /></div>;
+
   return (
-    <div className="flex min-w-0 flex-1">
-      <section aria-label={`Conversation with ${title}`} className="flex min-w-0 flex-1 flex-col bg-canvas">
-        <header className="pt-safe shrink-0 border-b border-line bg-surface">
-          <div className="flex h-15 items-center gap-1.5 px-2 md:px-3">
-            <button type="button" aria-label="Back to chats" onClick={() => router.push('/chats')} className="flex size-10 items-center justify-center rounded-control md:hidden"><ChevronLeft className="size-6" /></button>
-            <button type="button" onClick={() => setPanel((v) => !v)} className="flex min-w-0 flex-1 items-center gap-3 rounded-control py-1 pr-2 pl-1 text-left">
-              <Avatar name={title} src={entry.avatarUrl} seed={peerId ?? cid} size={38} online={online} />
-              <span className="min-w-0">
-                <h1 className="truncate text-[15.5px] leading-5 font-semibold">{title}</h1>
-                <span aria-live="polite" className={typingText ? 'block truncate text-[12.5px] text-accent-text' : 'block truncate text-[12.5px] text-faint'}>{subtitle}</span>
-              </span>
-            </button>
-            <IconButton label="Search in conversation" active={searching} onClick={() => setSearching((v) => !v)}><Search className="size-5" strokeWidth={1.75} /></IconButton>
-            <IconButton label="Conversation details" active={panel} onClick={() => setPanel((v) => !v)}><PanelRight className="size-5" strokeWidth={1.75} /></IconButton>
-          </div>
-        </header>
-
-        {searching && <MessageSearch cid={cid} uid={uid} loaded={messages} profiles={profiles} onClose={() => setSearching(false)} onJump={(id) => setJumpTo({ id, at: Date.now() })} />}
-
-        {history.error === 'failed' ? (
-          <EmptyState title="Messages couldn’t be loaded" className="flex-1">Check your connection and reopen this conversation.</EmptyState>
-        ) : history.loading && messages.length === 0 ? (
-          <div className="flex flex-1 items-center justify-center"><Spinner size={22} label="Loading messages" /></div>
-        ) : messages.length === 0 ? (
-          <EmptyState icon={MessagesSquare} title="No messages yet" className="flex-1">
-            {history.fromCache ? 'Nothing is saved on this device. Messages appear when you reconnect.' : `Say hello to ${title}.`}
-          </EmptyState>
-        ) : !unreadFrom && !history.fromCache ? (
-          <div className="flex flex-1 items-center justify-center"><Spinner size={22} label="Loading messages" /></div>
-        ) : (
-          <MessageList
-            conversation={conversation} messages={messages} members={members} profiles={profiles}
-            unreadFrom={unreadFrom?.id ?? null} hasMore={history.hasMore} loadingOlder={history.loadingOlder}
-            jumpTo={jumpTo} scrollSignal={scrollSignal} onLoadOlder={() => void history.loadOlder()}
-            onBottomChange={setAtBottom}
-            onReply={(m) => { setEditing(null); setReplyTo(m); }}
-            onEdit={(m) => { setReplyTo(null); setEditing(m); }}
-            onDelete={setDeleting} onForward={setForwarding}
+    <div className="flex min-w-0 flex-1 md:gap-2.5">
+      <section aria-label={`Conversation with ${title}`} className="panel-chat relative flex min-w-0 flex-1 flex-col overflow-hidden">
+        <div ref={topInset} className="absolute inset-x-0 top-0 z-20">
+          <ThreadHeader
+            title={title} subtitle={subtitle} typing={!!typingText} avatarUrl={entry.avatarUrl} seed={peerId ?? cid} online={online}
+            searching={searching} detailsOpen={panel}
+            onBack={() => router.push('/chats')} onSearch={() => setSearching((v) => !v)} onDetails={() => setPanel((v) => !v)}
           />
-        )}
+          {searching && <MessageSearch loadSaved={loadSaved} uid={uid} loaded={messages} profiles={profiles} onClose={() => setSearching(false)} onJump={(id) => setJumpTo({ id, at: Date.now() })} />}
+        </div>
 
-        {conversation.locked ? (
-          <div className="pb-safe shrink-0 border-t border-line bg-surface">
-            <div className="flex flex-wrap items-center justify-center gap-3 px-4 py-4 text-[14px] text-muted">
-              <Lock className="size-4" aria-hidden="true" />
-              <span>{iBlocked ? 'You blocked this person.' : 'You can’t send messages in this conversation.'}</span>
-              {iBlocked && <button type="button" className="font-semibold text-accent-text" onClick={() => void people.setBlocked(peerId!, false)}>Unblock</button>}
+        <div className="flex min-h-0 flex-1 flex-col">
+          {history.error === 'failed' ? (
+            <div style={between} className="flex flex-1"><EmptyState title="Messages couldn’t be loaded" className="m-auto">Check your connection and reopen this conversation.</EmptyState></div>
+          ) : history.loading && messages.length === 0 ? (
+            loadingMessages
+          ) : messages.length === 0 ? (
+            <div style={between} className="flex flex-1">
+              <EmptyState icon={MessagesSquare} title="No messages yet" className="m-auto"
+                action={!history.fromCache && !conversation.locked
+                  ? <Button variant="secondary" size="sm" onClick={() => setPrefill({ text: 'Hello 👋', at: Date.now() })}>Say hello</Button>
+                  : undefined}>
+                {history.fromCache ? 'Nothing is saved on this device. Messages appear when you reconnect.' : `Messages you send to ${title} appear here.`}
+              </EmptyState>
             </div>
-          </div>
-        ) : (
-          <Composer
-            conversation={conversation} replyTo={replyTo} editing={editing}
-            replyName={replyTo ? (replyTo.senderId === uid ? 'yourself' : displayNameOf(profiles[replyTo.senderId])) : ''}
-            onDone={clearContext} onSent={() => setScrollSignal((n) => n + 1)}
-          />
-        )}
+          ) : !unreadFrom && !history.fromCache ? (
+            loadingMessages
+          ) : (
+            <MessageList
+              uid={uid} conversation={conversation} messages={messages} members={members} profiles={profiles} typing={typers.length > 0}
+              unreadFrom={unreadFrom?.id ?? null} hasMore={history.hasMore} loadingOlder={history.loadingOlder}
+              jumpTo={jumpTo} scrollSignal={scrollSignal} onLoadOlder={() => void history.loadOlder()}
+              onBottomChange={setAtBottom}
+              onReply={(m) => { setEditing(null); setReplyTo(m); }}
+              onEdit={(m) => { setReplyTo(null); setEditing(m); }}
+              onDelete={setDeleting} onForward={setForwarding}
+              onReact={(m, emoji) => setReaction(cid, m.id, uid, emoji)}
+              onRetry={(id) => void retry(id)} onDiscard={(id) => void discard(id)}
+            />
+          )}
+        </div>
+
+        <div ref={bottomInset} className="absolute inset-x-0 bottom-0 z-10">
+          {conversation.locked ? (
+            <div className="pb-safe px-2 pt-1 md:px-3">
+              <div className="glass mx-auto mb-2 flex w-fit max-w-full flex-wrap items-center justify-center gap-3 rounded-[22px] px-5 py-3 text-center text-[14px] text-muted md:mb-3">
+                <Lock className="size-4" aria-hidden="true" />
+                <span>{iBlocked ? 'You blocked this person.' : 'You can’t send messages in this conversation.'}</span>
+                {iBlocked && <button type="button" className="font-semibold text-accent-text" onClick={() => void people.setBlocked(peerId!, false)}>Unblock</button>}
+              </div>
+            </div>
+          ) : (
+            <Composer
+              driver={composer} replyTo={replyTo} editing={editing} prefill={prefill}
+              replyName={replyTo ? (replyTo.senderId === uid ? 'yourself' : displayNameOf(profiles[replyTo.senderId])) : ''}
+              onDone={clearContext} onSent={() => setScrollSignal((n) => n + 1)}
+            />
+          )}
+        </div>
       </section>
 
       {panel && <DetailsPanel entry={entry} members={members} profiles={profiles} onClose={() => setPanel(false)} />}

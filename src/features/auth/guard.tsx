@@ -5,6 +5,7 @@ import { useEffect, type ReactNode } from 'react';
 import { LogoMark } from '@/components/shared/logo';
 import { Spinner } from '@/components/ui/spinner';
 import { useConnected } from '@/features/presence/presence';
+import { safeNextPath } from './errors';
 import { useSession, type SessionStatus } from './session';
 
 const HOME: Record<Exclude<SessionStatus, 'loading'>, string> = {
@@ -35,8 +36,7 @@ export function RequireSession({ status: required, children }: { status: Exclude
     if (status === 'loading' || status === required) return;
     if (status === 'signed-out') router.replace(`/sign-in?next=${encodeURIComponent(pathname)}`);
     else if (status === 'ready' && required === 'signed-out') {
-      const next = new URLSearchParams(window.location.search).get('next');
-      router.replace(next && /^\/(?![/\\])/.test(next) ? next : HOME.ready);
+      router.replace(safeNextPath(new URLSearchParams(window.location.search).get('next')));
     } else router.replace(HOME[status]);
   }, [status, required, router, pathname]);
 

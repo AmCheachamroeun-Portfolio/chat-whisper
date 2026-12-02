@@ -5,7 +5,8 @@ import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { IMAGE_MIME_TYPES } from '@/lib/constants';
 import { toastError } from '@/stores/toast';
-import { compressImage, uploadMedia } from './upload';
+import { compressImage } from './compress';
+import { uploadMedia } from './upload';
 
 export function AvatarUpload({ name, seed, src, purpose, conversationId, onChange }: {
   name: string;

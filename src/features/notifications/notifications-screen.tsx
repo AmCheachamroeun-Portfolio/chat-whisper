@@ -19,7 +19,7 @@ export function NotificationsScreen() {
   const unread = items.filter((n) => !n.read).map((n) => n.id);
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col bg-surface">
+    <div className="panel flex min-w-0 flex-1 flex-col">
       <PageHeader title="Notifications">
         {unread.length > 0 && <Button variant="ghost" size="sm" onClick={() => markNotificationsRead(uid, unread)}>Mark all read</Button>}
       </PageHeader>
@@ -28,7 +28,7 @@ export function NotificationsScreen() {
           {!loaded ? <RowSkeletons count={4} /> : items.length === 0 ? (
             <EmptyState icon={Bell} title="Nothing new">Group invitations and role changes appear here. New messages show in your chats.</EmptyState>
           ) : (
-            <ul>
+            <ul className="rounded-[18px] border border-line bg-surface/85 p-1">
               {items.map((n) => {
                 const actor = displayNameOf(profiles[n.actorId]);
                 const body = (
@@ -45,9 +45,9 @@ export function NotificationsScreen() {
                 return (
                   <li key={n.id} className="flex items-center gap-1">
                     {n.type === 'group_removed' ? (
-                      <button type="button" onClick={() => markNotificationsRead(uid, n.read ? [] : [n.id])} className={cn(shared, 'text-left hover:bg-raised')}>{body}</button>
+                      <button type="button" onClick={() => markNotificationsRead(uid, n.read ? [] : [n.id])} className={cn(shared, 'text-left hover:bg-hover')}>{body}</button>
                     ) : (
-                      <Link href={`/chats/${n.conversationId}`} onClick={() => markNotificationsRead(uid, n.read ? [] : [n.id])} className={cn(shared, 'hover:bg-raised')}>{body}</Link>
+                      <Link href={`/chats/${n.conversationId}`} onClick={() => markNotificationsRead(uid, n.read ? [] : [n.id])} className={cn(shared, 'hover:bg-hover')}>{body}</Link>
                     )}
                     <IconButton label="Dismiss notification" onClick={() => void removeNotification(uid, n.id)}><X className="size-4" /></IconButton>
                   </li>

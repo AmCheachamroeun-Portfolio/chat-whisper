@@ -1,7 +1,7 @@
 /* eslint-disable @next/next/no-img-element -- Cloudinary avatars are pre-sized on upload. */
 import { cn } from '@/utils/cn';
 
-const TONES = ['#8a5a44', '#4f6b5c', '#6d5a72', '#7a6a3f', '#4e6378', '#8c4f55', '#566b43', '#5f574f'];
+const TONES = ['#3d689c', '#3f7470', '#66619f', '#566b8c', '#82597c', '#37718c', '#5f6f52', '#6e5f8f'];
 
 const initials = (name: string) =>
   name.trim().split(/\s+/).slice(0, 2).map((part) => Array.from(part)[0] ?? '').join('').toUpperCase() || '?';
@@ -27,14 +27,17 @@ export function Avatar({ name, src, seed, size = 44, online, className }: Props)
       ) : (
         <span
           aria-hidden="true"
-          className="flex size-full items-center justify-center rounded-[34%] font-semibold text-white"
-          style={{ background: toneFor(seed ?? name), fontSize: Math.round(size * 0.36) }}
+          className="flex size-full items-center justify-center rounded-[34%] font-semibold text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.18)]"
+          style={{
+            background: `linear-gradient(165deg, color-mix(in srgb, ${toneFor(seed ?? name)} 82%, white), ${toneFor(seed ?? name)} 70%)`,
+            fontSize: Math.round(size * 0.35),
+          }}
         >
           {initials(name)}
         </span>
       )}
       {online && (
-        <span className="absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-surface bg-online">
+        <span className="avatar-dot absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-surface bg-online">
           <span className="sr-only">Online</span>
         </span>
       )}

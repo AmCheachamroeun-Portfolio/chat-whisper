@@ -23,7 +23,7 @@ import { logOut } from './sign-out';
 function Heading({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className="mb-7">
-      <h1 className="text-[27px] font-semibold">{title}</h1>
+      <h1 className="text-[27px] leading-tight font-bold">{title}</h1>
       {children && <p className="mt-2 text-muted">{children}</p>}
     </div>
   );

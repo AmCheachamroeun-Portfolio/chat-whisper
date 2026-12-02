@@ -12,7 +12,7 @@ Photos, files, voice messages and profile pictures, stored in Cloudinary. The AP
 
 ## Viewing and removal
 
-- Chat attachments are private. [[features · media · media-url.ts|media-url]] asks the server for a short-lived link, after a membership check. Display: [[features · media · message-media.tsx|message-media]], [[features · media · voice-player.tsx|voice-player]].
+- Chat attachments are private. [[features · media · media-url.ts|media-url]] asks the server for a short-lived link, after a membership check. Display components get links through [[features · media · media-context.tsx|media-context]], so they do not depend on the server directly. Images are shrunk first by [[features · media · compress.ts|compress]]. Display: [[features · media · message-media.tsx|message-media]], [[features · media · voice-player.tsx|voice-player]].
 - Profile and group pictures are public by design.
 - Deleting a message releases its file; the file is destroyed once nothing else refers to it.
 

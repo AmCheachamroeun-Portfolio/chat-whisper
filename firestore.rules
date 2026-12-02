@@ -84,6 +84,7 @@ service cloud.firestore {
     match /usernames/{username} { allow read, write: if false; }
     match /media/{mediaId} { allow read, write: if false; }
     match /rateLimits/{key} { allow read, write: if false; }
+    match /mirrorRepairs/{cid} { allow read, write: if false; }
 
     // ── Read positions: lets a user query their own membership records ──
     match /{path=**}/members/{memberId} {
@@ -198,7 +199,9 @@ service cloud.firestore {
           return r.keys().hasOnly(['id', 'senderId', 'type', 'preview'])
             && r.type in ['text', 'image', 'file', 'voice']
             && r.preview is string && r.preview.size() <= 140
-            && get(messagePath(cid, r.id)).data.senderId == r.senderId;
+            && get(messagePath(cid, r.id)).data.senderId == r.senderId
+            // The words of a deleted message may not be quoted again.
+            && (get(messagePath(cid, r.id)).data.deletedAt == null || r.preview == 'Message deleted');
         }
         function isOwnEdit() {
           return resource.data.senderId == me()

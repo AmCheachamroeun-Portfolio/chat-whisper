@@ -15,12 +15,10 @@ import { displayNameOf, useProfiles } from '@/features/profile/profiles';
 import { usePresence } from '@/features/presence/presence';
 import { useLongPress } from '@/hooks/use-long-press';
 import { toastError } from '@/stores/toast';
-import { cn } from '@/utils/cn';
 import { formatListTime } from '@/utils/format';
 import { ConversationRow } from './conversation-row';
+import { ListFrame, NEW_BUTTON } from './list-frame';
 import { loadMoreConversations, useEntries, useWorkspace, type Entry } from './workspace';
-
-const FILTERS: Array<[ConversationFilter, string]> = [['all', 'All'], ['unread', 'Unread'], ['groups', 'Groups'], ['archived', 'Archived']];
 
 const EMPTY: Record<ConversationFilter, string> = {
   all: 'Start a conversation with someone by their username.',
@@ -57,30 +55,11 @@ export function ConversationList() {
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-surface">
-      <div className="pt-safe shrink-0 border-b border-line">
-        <div className="flex h-15 items-center justify-between pr-2 pl-4">
-          <h1 className="text-[20px] font-semibold">Chats</h1>
-          <Link href="/chats/new" aria-label="New conversation" title="New conversation" className="flex size-10 items-center justify-center rounded-control text-accent-text hover:bg-hover">
-            <SquarePen className="size-5" strokeWidth={1.75} />
-          </Link>
-        </div>
-        <div className="px-3 pb-2">
-          <label className="relative block">
-            <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-faint" aria-hidden="true" />
-            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search conversations" aria-label="Search conversations"
-              className="h-9.5 w-full rounded-control border border-transparent bg-raised pr-3 pl-9 text-[16px] outline-none placeholder:text-faint focus:border-accent md:text-[14px]" />
-          </label>
-          <div className="mt-2 flex gap-4 px-1" role="group" aria-label="Filter conversations">
-            {FILTERS.map(([key, label]) => (
-              <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)}
-                className={cn('-mb-2 h-9 min-w-8 border-b-2 text-[13.5px] font-medium', filter === key ? 'border-accent text-ink' : 'border-transparent text-faint hover:text-ink')}>{label}</button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      <nav aria-label="Conversations" className="scroll-area flex-1 p-1.5">
+    <>
+      <ListFrame
+        query={query} onQuery={setQuery} filter={filter} onFilter={setFilter}
+        action={<Link href="/chats/new" aria-label="New conversation" title="New conversation" className={NEW_BUTTON}><SquarePen className="size-[19px]" strokeWidth={1.75} /></Link>}
+      >
         {!loaded ? <RowSkeletons /> : error ? (
           <EmptyState title="Couldn’t load your chats">Check your connection and reload the page. If this keeps happening, confirm that Firestore rules and indexes are deployed.</EmptyState>
         ) : visible.length === 0 ? (
@@ -100,11 +79,11 @@ export function ConversationList() {
           </ul>
         )}
         {conversations.length >= pageSize && (
-          <button type="button" onClick={loadMoreConversations} className="mt-1 h-11 w-full rounded-control text-[13.5px] font-medium text-muted hover:bg-raised">Load more conversations</button>
+          <button type="button" onClick={loadMoreConversations} className="mt-1 h-11 w-full rounded-control text-[13.5px] font-medium text-muted hover:bg-hover">Load more conversations</button>
         )}
-      </nav>
+      </ListFrame>
       {menu && <ContextMenu anchor={menu.anchor} items={items(menu.entry)} label={`Actions for ${menu.entry.title}`} onClose={() => setMenu(null)} />}
-    </div>
+    </>
   );
 }
 

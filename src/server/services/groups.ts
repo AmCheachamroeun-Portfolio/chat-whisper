@@ -9,9 +9,11 @@ import type { createGroupSchema, GroupAction } from '@/lib/validation/schemas';
 import type { GroupRole } from '@/types/models';
 import { ApiError, forbidden, notFound } from '../errors';
 import { adminDb } from '../firebase-admin';
-import { syncMembership } from '../mirror';
+import { drainMirrorRepairs, syncMembership } from '../mirror';
 import { avatarUrlFor, releaseMedia } from './media';
-import { blockRef, conversationRef, newConversation, newMember, notify, profileRef, writeSystemMessages } from './shared';
+import {
+  advanceIfCaughtUp, blockRef, conversationRef, newConversation, newMember, notify, profileRef, writeSystemMessages,
+} from './shared';
 
 /** Every invitee must exist, and neither side may have blocked the other. */
 async function resolveInvitees(actor: string, ids: string[]) {
@@ -81,6 +83,10 @@ export async function groupAction(uid: string, cid: string, action: GroupAction)
     const targetRole = targetSnap?.data()?.role as GroupRole | undefined;
     if (targetId && !targetRole) throw notFound('That person is not in the group.');
 
+    // Someone who had read everything has also "read" the notices their own action writes.
+    const seenByActor = (count: number) =>
+      advanceIfCaughtUp(tx, members.doc(uid), actorSnap!.data(), conversation.messageCount as number, count);
+
     const removeUser = (id: string) => {
       tx.delete(members.doc(id));
       tx.delete(adminDb().collection('users').doc(id).collection('conversationStates').doc(cid));
@@ -100,6 +106,7 @@ export async function groupAction(uid: string, cid: string, action: GroupAction)
           { event: 'group_updated', summary: `${actorName} updated the group` },
         ]);
         tx.update(ref, { ...patch, ...summary });
+        seenByActor(1);
         const replaced = action.avatarMediaId !== undefined && conversation.avatarMediaId !== action.avatarMediaId;
         return { before, after: before, release: replaced ? (conversation.avatarMediaId as string | null) : null };
       }
@@ -115,6 +122,7 @@ export async function groupAction(uid: string, cid: string, action: GroupAction)
           event: 'member_added' as const, targetId: i.uid, summary: `${actorName} added ${i.name}`,
         })));
         tx.update(ref, { memberIds: after, ...summary });
+        seenByActor(added.length);
         for (const i of added) {
           tx.set(members.doc(i.uid), newMember(i.uid, 'member', (conversation.messageCount as number) ?? 0));
           notify(tx, i.uid, { type: 'group_added', ...group });
@@ -129,6 +137,7 @@ export async function groupAction(uid: string, cid: string, action: GroupAction)
         ]);
         tx.update(ref, { memberIds: after, ...summary });
         removeUser(targetId!);
+        seenByActor(1);
         notify(tx, targetId!, { type: 'group_removed', ...group });
         return { before, after };
       }
@@ -142,6 +151,7 @@ export async function groupAction(uid: string, cid: string, action: GroupAction)
         }]);
         tx.update(members.doc(targetId!), { role: action.role });
         tx.update(ref, summary);
+        seenByActor(1);
         notify(tx, targetId!, { type: 'role_changed', ...group });
         return { before, after: before };
       }
@@ -153,6 +163,7 @@ export async function groupAction(uid: string, cid: string, action: GroupAction)
         tx.update(members.doc(targetId!), { role: 'owner' });
         tx.update(members.doc(uid), { role: 'admin' });
         tx.update(ref, summary);
+        seenByActor(1);
         notify(tx, targetId!, { type: 'ownership', ...group });
         return { before, after: before };
       }
@@ -176,7 +187,9 @@ export async function groupAction(uid: string, cid: string, action: GroupAction)
     }
   });
 
-  await syncMembership(cid, result.before, result.after);
+  // Renames and role changes leave membership alone, so there is nothing to mirror.
+  if (result.before.join() !== result.after.join()) await syncMembership(cid, result.before, result.after);
+  await drainMirrorRepairs();
   if ('release' in result && result.release) await releaseMedia(result.release);
   if ('purge' in result && result.purge) await adminDb().recursiveDelete(ref);
 }

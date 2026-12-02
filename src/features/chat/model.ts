@@ -25,6 +25,16 @@ export function mergeMessages(...sources: Message[][]): Message[] {
 }
 
 /**
+ * Lets a newer snapshot of a message replace the held copy. An edit or reaction that
+ * is still on its way to the server shows at once, without turning a delivered
+ * message back into a "sending" one.
+ */
+export function applyUpdates(held: Message[], incoming: Message[]): Message[] {
+  const delivered = new Set(held.filter((m) => !m.pending).map((m) => m.id));
+  return mergeMessages(held, incoming.map((m) => (m.pending && delivered.has(m.id) ? { ...m, pending: false } : m)));
+}
+
+/**
  * Applies a new live window (the latest N messages) to what is already held.
  * Messages that slid out of the window are kept. If a full window shares nothing
  * with what we hold (a long disconnect), history is reset so no gap is hidden.
@@ -41,7 +51,7 @@ export function applyLiveWindow(
     kept.length > 0 &&
     incoming.length >= pageSize &&
     !incoming.some((m) => heldIds.has(m.id));
-  return { messages: mergeMessages(gap ? [] : kept, incoming), reset: gap };
+  return { messages: applyUpdates(gap ? [] : kept, incoming), reset: gap };
 }
 
 export type TimelineItem =

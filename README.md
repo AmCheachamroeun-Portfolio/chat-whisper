@@ -8,16 +8,29 @@ It is **not end-to-end encrypted**. Data is encrypted in transit and stored with
 
 ## Status
 
-| Check | Result when this was built |
-| --- | --- |
-| Lint, type check, production build (with no service credentials) | Pass |
-| Unit tests | 97 pass |
-| Browser tests: public pages and unconfigured state | Pass (desktop and phone sizes) |
-| Browser tests: sign-up and sign-in against the Auth emulator | Pass (desktop and phone sizes) |
-| Database rule tests, service tests, messaging browser tests | **Written, never run** (the Firestore emulator could not be downloaded in the build environment) |
-| A real Firebase project or Cloudinary account | **Never connected** |
+Last checked 30 November 2026. The live site is <https://chat-whisper-green.vercel.app/>.
 
-Run `npm run test:rules` and `npm run test:e2e:emulator` before relying on the security rules or the messaging flows. Expect to fix things the first time.
+| What | State |
+| --- | --- |
+| Firebase and Cloudinary configured, app deployed | Done by the owner |
+| Sign-up and sign-in on the live site | Checked by hand by the owner (before the redesign) |
+| Lint, type check, production build (no service credentials) | Pass |
+| Unit tests | 134 pass |
+| Browser tests without any service | 47 pass, 15 skipped |
+| Browser tests with the sign-in (Auth) emulator | 49 pass, 13 skipped |
+| Database rule tests, server service tests, messaging browser tests | **Not run** (the Firestore and Realtime Database emulators could not be downloaded where this was built) |
+| Messaging, groups, files, voice, presence against real services | **Not verified** |
+| Safari and Firefox | **Not tested** |
+
+Signed-in screens were also checked visually in Chrome against a private in-memory stand-in for the database. That shows how they look and respond, not that the real services work.
+
+Run `npm run test:rules` and `npm run test:e2e:emulator` before relying on the security rules or the messaging flows. Changes in this repository reach the live site only when you deploy them (see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)).
+
+## Try it without an account
+
+Open `/demo`. It is the chat interface filled with fictional people. Replies, typing, delivery ticks and uploads are simulated in the browser tab: it signs nobody in, writes nothing to Firebase or Cloudinary, and forgets everything on reload. Only your appearance choices are saved, on your device. It needs no configuration, so it also works in a fresh clone.
+
+The demo covers the conversation list and conversations. Group management, the details panel, contacts and settings exist only in the signed-in app.
 
 ## Features
 
@@ -28,11 +41,14 @@ Run `npm run test:rules` and `npm run test:e2e:emulator` before relying on the s
 - **Groups:** owner, admin and member roles; add, remove, promote, demote, transfer, leave; system messages.
 - **Offline:** cached conversations, drafts and an unsent-message queue that sends after reconnecting.
 - **Notifications:** in-app alerts, unread badges, and optional browser notifications while the app is open. There is no background push.
-- **Interface:** phone, tablet and desktop layouts, light and dark themes, keyboard support, reduced motion.
+- **Appearance:** light and dark themes, four wallpapers or a plain background, larger message text, and solid panels when transparency is reduced.
+- **Keyboard:** shortcuts for search, switching conversations, searching inside a chat and showing details. Press `?` for the list.
+- **Interface:** phone, tablet and desktop layouts, offline and reconnect notice, upload progress with cancel, photo viewer with previous and next, reduced motion.
+- **Guest demo:** the chat interface with local fictional data.
 
 ## Technology
 
-Next.js (App Router), React, TypeScript (strict), Tailwind CSS, Firebase Authentication, Cloud Firestore, Realtime Database, Firebase Admin SDK, Cloudinary, Dexie (IndexedDB), Zustand, Motion, Lucide, React Hook Form, Zod, Vitest, Playwright, Firebase Emulator Suite.
+Next.js (App Router), React, TypeScript (strict), Tailwind CSS, Firebase Authentication, Cloud Firestore, Realtime Database, Firebase Admin SDK, Cloudinary, Dexie (IndexedDB), Zustand, Lucide, React Hook Form, Zod, Vitest, Playwright, Firebase Emulator Suite.
 
 ## How it fits together
 
@@ -58,7 +74,8 @@ src/
   app/          pages and API route handlers
   components/   shared interface pieces
   features/     auth, chat, contacts, conversations, groups, media,
-                notifications, presence, profile, settings, shell, marketing
+                notifications, presence, profile, settings, shell, shortcuts,
+                demo, marketing
   lib/          constants, validation, client configuration, IndexedDB
   server/       server-only code (Admin SDK, Cloudinary, business rules)
   services/ stores/ hooks/ types/ utils/
@@ -93,7 +110,7 @@ cp .env.example .env.local   # fill in your values
 npm run dev
 ```
 
-Without any configuration the app still builds and runs; sign-in screens explain which variables are missing.
+Without any configuration the app still builds and runs; the demo at `/demo` works, and sign-in screens explain which variables are missing.
 
 ## Commands
 
@@ -127,6 +144,10 @@ Some browser tests skip themselves when what they need is not available, and the
 | `CLOUDINARY_CLOUD_NAME`, `_API_KEY`, `_API_SECRET` | For files, photos, voice | Server only |
 | `NEXT_PUBLIC_USE_FIREBASE_EMULATORS` | Local only | Browser |
 
+## Portfolio assets
+
+Screenshots and a short video with fictional people are kept locally in `portfolio-assets/` (not in Git). See `portfolio-assets/PORTFOLIO.md`.
+
 ## Documentation
 
 [Setup](docs/SETUP.md) · [Architecture](docs/ARCHITECTURE.md) · [Database](docs/DATABASE.md) · [Security](docs/SECURITY.md) · [Performance and cost](docs/PERFORMANCE.md) · [Deployment](docs/DEPLOYMENT.md)
@@ -134,30 +155,29 @@ Some browser tests skip themselves when what they need is not available, and the
 ## Known limitations
 
 **Not verified**
-- Everything marked "never run" or "never connected" above. Cloudinary behaviour (signed uploads, private download links, raw files) has only been tested against stand-ins.
+- Everything marked "not run", "not verified" or "not tested" above. Cloudinary behaviour (signed uploads, private download links, raw files) has only been tested against stand-ins.
 
 **Messaging**
 - Search covers only messages already loaded or cached on the device. Firestore has no built-in full-text search.
-- Only the latest 30 messages update live. Older loaded messages do not reflect later edits or reactions until the chat is reopened. After a long disconnect, loaded history resets to the newest page.
-- A reply preview may keep the words of a message that was later deleted, when the original is not loaded.
-- The conversation list preview is not checked against the message text by the rules.
+- Live updates are bounded. The newest 30 messages update live and the window grows to 120 as messages arrive; after growth, a message that has slid out updates again once 10 more have slid out. Up to four older pages stay live; pages beyond that are read once (and refreshed after your own changes). After a long disconnect, loaded history resets to the newest page.
+- The conversation list preview and a reply's quoted words are limited in length, but the rules cannot check them against the real message. A modified app could write a misleading preview. Deleted messages cannot be quoted again once the updated rules are deployed.
+- Pinned conversations outside the loaded list stay visible for the first 20 only.
 - Group members can read the group's full history, including from before they joined.
 - Blocking someone stops direct messages; it does not hide either person inside groups you share.
-- Pinned conversations older than the loaded list page stay hidden until more are loaded.
 - Read receipts cannot be switched off.
 
 **Media**
 - Profile and group photos are public to anyone with the link. Message attachments are private.
-- Abandoned uploads are not cleaned up automatically.
+- Abandoned uploads are not cleaned up (a safe approach is described in [docs/SECURITY.md](docs/SECURITY.md); nothing deletes files today).
 - Voice recordings made in some browsers (WebM) may not play in older Safari.
 - Shared photos and files show the latest 24.
 
 **Other**
 - No background push notifications. Browser notifications work only while the app is open, and some mobile browsers do not support them.
-- The theme is saved per device.
+- Theme and appearance are saved per device.
 - Cache clearing is all-or-nothing.
 - Account deletion keeps messages already sent, shown as from a deleted account.
-- If the server fails to update the presence/typing access list after someone is removed from a group, that stale entry is not repaired automatically.
+- If the presence/typing access list cannot be updated after a membership change, the repair is queued and completed by a later server request, not on a timer. Until then someone removed could still see those two signals (never messages).
 - The Content Security Policy allows inline scripts (see Security).
 
 ## Scope

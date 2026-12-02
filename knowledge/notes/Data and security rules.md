@@ -20,7 +20,7 @@ Full schema: [[docs · DATABASE]]. Threats and protections: [[docs · SECURITY]]
 | `conversations/{cid}` | Members read; may update only as part of sending or editing |
 | `conversations/{cid}/members` | Members read; own read position and send time only |
 | `conversations/{cid}/messages` | Members read, create, edit own, react |
-| `usernames`, `media`, `rateLimits` | None; server only |
+| `usernames`, `media`, `rateLimits`, `mirrorRepairs` | None; server only |
 
 ## Realtime Database
 
@@ -33,6 +33,6 @@ Full schema: [[docs · DATABASE]]. Threats and protections: [[docs · SECURITY]]
 
 ## Checks
 
-[[tests · emulator · rules.test.ts]] (rules), [[tests · emulator · services.test.ts]] (server services), [[tests · unit · api-security.test.ts]] (route wrapper and access checks)
+[[tests · emulator · rules.test.ts]] (rules), [[tests · emulator · services.test.ts]] (server services), [[tests · unit · api-security.test.ts]] (route wrapper and access checks), [[tests · unit · mirror.test.ts]], [[tests · unit · message-services.test.ts]]
 
 Rule changes only take effect after you deploy them: [[docs · DEPLOYMENT]].

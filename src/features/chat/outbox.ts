@@ -1,12 +1,18 @@
 'use client';
 
 import { create } from 'zustand';
+import { DELETED_PREVIEW } from '@/lib/constants';
 import { memoryStore, openLocalStore, type LocalStore, type OutboxItem } from '@/lib/indexeddb/db';
 import type { Message } from '@/types/models';
-import { commitMessage, messageExists } from './repository';
+import { commitMessage, messageExists, messageWasDeleted } from './repository';
 
 /** Minimum spacing between sends; the security rules reject bursts faster than 300 ms. */
 const SPACING_MS = 350;
+/** A rejection is retried this many times: two devices sending at once can trip the burst limit. */
+const AUTO_RETRIES = 2;
+const RETRY_DELAY_MS = 700;
+const rejections = new Map<string, number>();
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 interface OutboxStore {
   items: OutboxItem[];
@@ -91,14 +97,15 @@ export async function flush(): Promise<void> {
       try {
         // While offline this stays pending until the connection returns.
         await commitMessage(sender, item, caughtUp(item.conversationId));
+        if (sender !== uid) return;
         await store.removeOutbox(item.id);
+        rejections.delete(item.id);
       } catch {
-        // A retry of an already delivered ID is rejected by the rules: treat it as sent.
-        if (await messageExists(item.conversationId, item.id)) await store.removeOutbox(item.id);
-        else await store.putOutbox({ ...item, status: 'failed' });
+        if (sender !== uid) return;
+        await recover(item);
       }
       await publish();
-      await new Promise((resolve) => setTimeout(resolve, SPACING_MS));
+      await pause(SPACING_MS);
     }
   };
   try {
@@ -109,6 +116,24 @@ export async function flush(): Promise<void> {
     running = false;
   }
   if (uid && (await store.listOutbox()).some((i) => i.status === 'queued')) void flush();
+}
+
+/** Decides what happens to a rejected message: delivered already, try again, or give up. */
+async function recover(item: OutboxItem) {
+  const { conversationId: cid, replyTo } = item;
+  // A retry of an already delivered ID is rejected by the rules: treat it as sent.
+  if (await messageExists(cid, item.id)) return store.removeOutbox(item.id);
+  // The quoted message was deleted while this reply waited, so its words must go.
+  if (replyTo && replyTo.preview !== DELETED_PREVIEW && (await messageWasDeleted(cid, replyTo.id))) {
+    return store.putOutbox({ ...item, replyTo: { ...replyTo, preview: DELETED_PREVIEW } });
+  }
+  const count = (rejections.get(item.id) ?? 0) + 1;
+  if (count <= AUTO_RETRIES) {
+    rejections.set(item.id, count);
+    return pause(RETRY_DELAY_MS);
+  }
+  rejections.delete(item.id);
+  return store.putOutbox({ ...item, status: 'failed' });
 }
 
 export function outboxMessage(item: OutboxItem, senderId: string): Message {

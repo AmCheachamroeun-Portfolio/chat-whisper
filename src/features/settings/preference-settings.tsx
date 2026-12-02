@@ -14,11 +14,10 @@ import { useBlocked, usePersonActions } from '@/features/contacts/hooks';
 import { PersonRow } from '@/features/contacts/person-row';
 import { notificationPermission } from '@/features/notifications/watcher';
 import { displayNameOf, useProfiles } from '@/features/profile/profiles';
-import { useTheme } from '@/hooks/use-theme';
-import type { Theme } from '@/lib/theme';
+import { openShortcutHelp } from '@/features/shortcuts/store';
 import type { Preferences } from '@/types/models';
-import { cn } from '@/utils/cn';
 import { formatBytes } from '@/utils/format';
+import { AppearanceControls } from './appearance-controls';
 import { savePreference } from './preferences';
 import { Group, SettingsPage } from './settings-nav';
 
@@ -81,32 +80,17 @@ export function NotificationSettings() {
 }
 
 export function AppearanceSettings() {
-  const [theme, setTheme] = useTheme();
-  const options: Array<[Theme, string]> = [['light', 'Light'], ['dark', 'Dark'], ['system', 'System']];
   return (
     <SettingsPage title="Appearance">
-      <fieldset>
-        <legend className="mb-2 text-[13px] font-semibold text-muted">Theme</legend>
-        <div className="grid grid-cols-3 gap-3">
-          {options.map(([value, label]) => (
-            <label key={value} className={cn('cursor-pointer rounded-surface border bg-surface p-2 text-center has-focus-visible:outline-2 has-focus-visible:outline-accent', theme === value ? 'border-accent ring-1 ring-accent' : 'border-line')}>
-              <input type="radio" name="theme" value={value} checked={theme === value} onChange={() => setTheme(value)} className="sr-only" />
-              <span aria-hidden="true" className="flex h-14 overflow-hidden rounded-[8px] border border-line">
-                {(value === 'system' ? ['light', 'dark'] : [value]).map((tone) => (
-                  <span key={tone} className="flex flex-1 flex-col justify-end gap-1 p-1.5" style={{ background: tone === 'light' ? '#f4f2ee' : '#121110' }}>
-                    <span className="h-2 w-3/5 rounded" style={{ background: tone === 'light' ? '#fdfcfa' : '#22201e' }} />
-                    <span className="h-2 w-1/2 self-end rounded" style={{ background: tone === 'light' ? '#e9cfc0' : '#4d3224' }} />
-                  </span>
-                ))}
-              </span>
-              <span className="mt-2 block text-[13.5px] font-medium">{label}</span>
-            </label>
-          ))}
-        </div>
-        <p className="mt-2 text-[13px] text-faint">The theme is saved on this device.</p>
-      </fieldset>
+      <AppearanceControls />
       <Group title="Typing">
         <Toggle name="enterToSend" label="Press Enter to send" description="Shift+Enter adds a line. When off, use Ctrl or ⌘ with Enter. On touch screens, use the send button." />
+      </Group>
+      <Group title="Keyboard">
+        <div className="flex items-center justify-between gap-4 py-3.5">
+          <p className="text-[14px] text-muted">Move around without a mouse.</p>
+          <Button variant="secondary" size="sm" onClick={openShortcutHelp}>View shortcuts</Button>
+        </div>
       </Group>
     </SettingsPage>
   );

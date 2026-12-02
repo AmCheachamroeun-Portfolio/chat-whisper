@@ -1,9 +1,9 @@
 'use client';
 
 import { collection, collectionGroup, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { create } from 'zustand';
-import { toConversation, conversationsCol } from '@/features/chat/repository';
+import { conversationDoc, conversationsCol, toConversation } from '@/features/chat/repository';
 import { unreadCount, type ListEntry } from '@/features/chat/model';
 import { displayNameOf, useProfiles } from '@/features/profile/profiles';
 import { useUid } from '@/features/auth/session';
@@ -22,30 +22,102 @@ interface Workspace {
   synced: boolean;
   error: boolean;
   pageSize: number;
+  /** Conversations followed one by one because the loaded page doesn't include them. */
+  extras: Record<string, Conversation>;
+  /** Followed conversations that turned out not to exist, or not to be ours. */
+  missing: Record<string, true>;
+  openId: string | null;
 }
+
+/** Pinned conversations outside the page get their own listener, up to this many. */
+const MAX_PINNED_LISTENERS = 20;
 
 const initial: Workspace = {
   conversations: [], states: {}, readCounts: {}, loaded: false, synced: false, error: false,
-  pageSize: LIMITS.conversationPage,
+  pageSize: LIMITS.conversationPage, extras: {}, missing: {}, openId: null,
 };
 
 export const useWorkspace = create<Workspace>(() => initial);
 
+/** The loaded page plus any pinned or open conversation that falls outside it. */
+export function allConversations({ conversations, extras }: Pick<Workspace, 'conversations' | 'extras'>) {
+  const listed = new Set(conversations.map((c) => c.id));
+  return [...conversations, ...Object.values(extras).filter((c) => !listed.has(c.id))];
+}
+
+/** IDs that need their own listener. */
+export function extraIds({ conversations, states, openId, synced }: Pick<Workspace, 'conversations' | 'states' | 'openId' | 'synced'>) {
+  if (!synced) return [];
+  const listed = new Set(conversations.map((c) => c.id));
+  const pinned = Object.keys(states).filter((id) => states[id]!.pinned && !listed.has(id)).sort()
+    .slice(0, MAX_PINNED_LISTENERS);
+  return [...new Set([...pinned, ...(openId && !listed.has(openId) ? [openId] : [])])];
+}
+
 export const isCaughtUp = (cid: string) => {
-  const { conversations, readCounts } = useWorkspace.getState();
-  const conversation = conversations.find((c) => c.id === cid);
+  const { readCounts, ...rest } = useWorkspace.getState();
+  const conversation = allConversations(rest).find((c) => c.id === cid);
   return !!conversation && (readCounts[cid] ?? 0) >= conversation.messageCount;
 };
 
 export const loadMoreConversations = () =>
   useWorkspace.setState((s) => ({ pageSize: s.pageSize + LIMITS.conversationPage }));
 
+const without = <T,>(record: Record<string, T>, key: string): Record<string, T> =>
+  Object.fromEntries(Object.entries(record).filter(([id]) => id !== key));
+
+/** One small listener for each conversation the page doesn't include. */
+function useExtraConversations(uid: string) {
+  const key = useWorkspace((s) => extraIds(s).join(','));
+  const listeners = useRef(new Map<string, () => void>());
+
+  useEffect(() => {
+    const active = listeners.current;
+    const wanted = new Set(key ? key.split(',') : []);
+    for (const [id, stop] of active) {
+      if (wanted.has(id)) continue;
+      stop();
+      active.delete(id);
+      useWorkspace.setState((s) => ({ extras: without(s.extras, id) }));
+    }
+    for (const id of wanted) {
+      if (active.has(id)) continue;
+      const gone = () => useWorkspace.setState((s) => ({
+        extras: without(s.extras, id), missing: { ...s.missing, [id]: true },
+      }));
+      useWorkspace.setState((s) => ({ missing: without(s.missing, id) }));
+      active.set(id, onSnapshot(
+        conversationDoc(id),
+        { includeMetadataChanges: true },
+        (snapshot) => {
+          if (snapshot.exists() && snapshot.data().memberIds?.includes(uid)) {
+            useWorkspace.setState((s) => ({
+              extras: { ...s.extras, [id]: toConversation(snapshot) }, missing: without(s.missing, id),
+            }));
+          } else if (!snapshot.metadata.fromCache) gone();
+        },
+        gone,
+      ));
+    }
+  }, [key, uid]);
+
+  useEffect(() => {
+    const active = listeners.current;
+    return () => {
+      active.forEach((stop) => stop());
+      active.clear();
+    };
+  }, [uid]);
+}
+
 /**
- * Three listeners power the whole list: conversation summaries, this user's
- * preferences and this user's read positions. No message listeners are attached here.
+ * Three listeners power the list: conversation summaries, this user's preferences
+ * and this user's read positions, plus one per pinned or open conversation outside
+ * the loaded page. No message listeners are attached here.
  */
 export function useWorkspaceSync(uid: string) {
   const pageSize = useWorkspace((s) => s.pageSize);
+  useExtraConversations(uid);
 
   useEffect(() => {
     const failed = () => useWorkspace.setState({ error: true, loaded: true });
@@ -90,11 +162,12 @@ export interface Entry extends ListEntry {
 
 export function useEntries(): Entry[] {
   const uid = useUid();
-  const { conversations, states, readCounts } = useWorkspace();
+  const { conversations, extras, states, readCounts, openId } = useWorkspace();
   const visible = useMemo(
     // An empty direct chat someone else opened stays hidden until they write.
-    () => conversations.filter((c) => c.type === 'group' || c.messageCount > 0 || c.createdBy === uid),
-    [conversations, uid],
+    () => allConversations({ conversations, extras })
+      .filter((c) => c.type === 'group' || c.messageCount > 0 || c.createdBy === uid || c.id === openId),
+    [conversations, extras, openId, uid],
   );
   const profiles = useProfiles(visible.flatMap((c) => peerOf(c, uid) ?? []));
   return useMemo(

@@ -4,11 +4,14 @@ One Next.js app. The browser reads and does everyday writes directly against Fir
 
 ## Layers
 
-- `src/app/`: routes, in the groups `(marketing)`, `(auth)`, `(app)` and `api/`
+- `src/app/`: routes, in the groups `(marketing)`, `(auth)`, `(app)`, plus `demo/` and `api/`
 - `src/features/`: screens, hooks and data access, one folder per feature
 - `src/server/`: server only. [[server · http.ts|route()]] wraps every handler; `services/` holds the rules of the business
 - `src/lib/`: constants, shared validation ([[lib · validation · schemas.ts|schemas.ts]]), IndexedDB, Firebase client setup
 - Shell around signed-in screens: [[features · shell · app-shell.tsx|app-shell.tsx]]
+- Appearance (wallpaper, text size, transparency): [[lib · theme.ts|theme.ts]] and [[features · settings · appearance-controls.tsx|appearance-controls]]
+- Keyboard shortcuts: [[features · shortcuts · shortcut-layer.tsx|shortcut-layer]]
+- [[Guest demo]]: the interface with local fictional data
 
 ## What every API request goes through
 

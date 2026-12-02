@@ -61,9 +61,9 @@ export function Switch({ label, description, checked, onChange, disabled }: {
         aria-describedby={description ? `${id}-d` : undefined}
         disabled={disabled}
         onClick={() => onChange(!checked)}
-        className={cn('relative h-[26px] w-[44px] shrink-0 rounded-full transition-colors disabled:opacity-50 after:absolute after:-inset-x-1 after:-inset-y-[9px]', checked ? 'bg-accent' : 'bg-line-strong')}
+        className={cn('relative h-[28px] w-[48px] shrink-0 rounded-full transition-colors disabled:opacity-50 after:absolute after:-inset-x-1 after:-inset-y-2', checked ? 'bg-accent' : 'bg-line-strong')}
       >
-        <span className={cn('absolute top-[3px] left-[3px] size-5 rounded-full bg-white shadow-sm transition-transform duration-150', checked && 'translate-x-[18px]')} />
+        <span className={cn('absolute top-[3px] left-[3px] size-[22px] rounded-full bg-white shadow-[0_1px_3px_rgb(0_0_0/0.25)] transition-transform duration-150', checked && 'translate-x-[20px]')} />
       </button>
     </div>
   );

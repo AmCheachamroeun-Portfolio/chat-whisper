@@ -17,6 +17,7 @@ If the links below look empty, generate the notes first: `node scripts/knowledge
 - [[Data and security rules]]: where data lives and who may touch it
 - [[Presence and typing]]: Realtime Database and the server mirror
 - [[Media]]: photos, files and voice messages through Cloudinary
+- [[Guest demo]]: try the interface without an account
 
 ## Project documentation
 

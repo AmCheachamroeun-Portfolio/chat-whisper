@@ -32,18 +32,18 @@ import { cn } from '@/utils/cn';
 import type { Entry } from './workspace';
 
 const Section = ({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) => (
-  <section className="border-t border-line px-4 py-4">
-    <div className="mb-1 flex min-h-8 items-center justify-between">
+  <section className="px-3 pb-4">
+    <div className="mb-1 flex min-h-8 items-center justify-between px-2">
       <h3 className="text-[13px] font-semibold text-muted">{title}</h3>
       {action}
     </div>
-    {children}
+    {children && <div className="rounded-[17px] bg-surface/80 px-3 py-1.5">{children}</div>}
   </section>
 );
 
 const Row = ({ icon: Icon, label, onClick, danger }: { icon: typeof Pin; label: string; onClick: () => void; danger?: boolean }) => (
-  <button type="button" onClick={onClick} className={cn('-mx-2 flex h-11 w-[calc(100%+16px)] items-center gap-3 rounded-control px-2 text-left text-[14.5px] hover:bg-raised', danger && 'text-danger')}>
-    <Icon className="size-[18px]" strokeWidth={1.7} aria-hidden="true" />{label}
+  <button type="button" onClick={onClick} className={cn('-mx-2 flex h-11 w-[calc(100%+16px)] items-center gap-3 rounded-control px-2 text-left text-[14.5px] hover:bg-hover', danger && 'text-danger')}>
+    <Icon className={cn('size-[18px]', !danger && 'text-accent-text')} strokeWidth={1.7} aria-hidden="true" />{label}
   </button>
 );
 
@@ -76,16 +76,16 @@ export function DetailsPanel({ entry, members, profiles, onClose }: {
 
   return (
     <aside aria-label="Conversation details" onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}
-      className="animate-screen fixed inset-0 z-30 flex flex-col border-l border-line bg-surface lg:static lg:z-auto lg:w-80 lg:shrink-0">
-      <div className="pt-safe shrink-0 border-b border-line">
-        <div className="flex h-15 items-center justify-between pr-2 pl-4">
+      className="panel animate-screen fixed inset-0 z-30 flex flex-col max-md:bg-canvas md:inset-y-2.5 md:right-2.5 md:left-auto md:w-[22.5rem] lg:static lg:z-auto lg:w-80 lg:shrink-0">
+      <div className="pt-safe shrink-0">
+        <div className="flex h-15 items-center justify-between pr-2.5 pl-5">
           <h2 className="font-semibold">Details</h2>
           <IconButton label="Close details" autoFocus onClick={onClose}><X className="size-5" /></IconButton>
         </div>
       </div>
       <div className="scroll-area pb-safe flex-1">
-        <div className="flex flex-col items-center px-5 py-6 text-center">
-          <Avatar name={title} src={entry.avatarUrl} seed={peerId ?? cid} size={88} />
+        <div className="flex flex-col items-center px-5 pt-3 pb-6 text-center">
+          <Avatar name={title} src={entry.avatarUrl} seed={peerId ?? cid} size={92} />
           <p className="mt-3 max-w-full text-[19px] font-semibold [overflow-wrap:anywhere]">{title}</p>
           {profile && <p className="text-[13.5px] text-faint">@{profile.username}</p>}
           {(profile?.bio || conversation.description) && (
@@ -183,7 +183,7 @@ function MemberRow({ member, profile, self, trailing }: { member: Member; profil
   const role = member.role === 'member' ? null : member.role === 'owner' ? 'Owner' : 'Admin';
   return (
     <PersonRow profile={profile} trailing={trailing} href={self ? '/settings/profile' : `/contacts/${member.uid}`}
-      subtitle={[self ? 'You' : null, role, presence?.online ? 'Online' : null].filter(Boolean).join(' · ') || `@${profile.username}`} />
+      subtitle={[self ? 'You' : null, role, presence?.online ? 'Online' : null].filter(Boolean).join(', ') || `@${profile.username}`} />
   );
 }
 
@@ -222,7 +222,7 @@ function MemberSection({ cid, members, profiles, myRole, onAction, onConfirm }: 
       <Button variant="ghost" size="sm" aria-expanded={adding} onClick={() => { setAdding(!adding); setSelected([]); }}>{adding ? 'Cancel' : 'Add'}</Button>
     )}>
       {adding && (
-        <div className="mb-4 border-b border-line pb-4">
+        <div className="mb-3 border-b border-line pt-1.5 pb-4">
           <MemberPicker selected={selected} onChange={setSelected} exclude={members.map((m) => m.uid)} max={LIMITS.groupMembers - members.length} />
           <Button size="sm" className="mt-2 w-full" disabled={!selected.length} loading={busy} onClick={async () => {
             setBusy(true);
@@ -261,7 +261,7 @@ function SharedMedia({ cid }: { cid: string }) {
   const [tab, setTab] = useState<'image' | 'file' | null>(null);
   const [data, setData] = useState<Partial<Record<'image' | 'file', Attachment[]>>>({});
   const [failed, setFailed] = useState(false);
-  const [viewer, setViewer] = useState<Attachment | null>(null);
+  const [viewer, setViewer] = useState<string | null>(null);
   const items = tab ? data[tab] : undefined;
 
   useEffect(() => {
@@ -274,25 +274,25 @@ function SharedMedia({ cid }: { cid: string }) {
 
   return (
     <Section title="Shared">
-      <div className="flex gap-1" role="group" aria-label="Shared items">
+      <div className="my-1.5 flex gap-1 rounded-full bg-raised p-1" role="group" aria-label="Shared items">
         {([['image', 'Photos'], ['file', 'Files']] as const).map(([key, label]) => (
           <button key={key} type="button" aria-pressed={tab === key} onClick={() => { setFailed(false); setTab(tab === key ? null : key); }}
-            className={cn('h-9 flex-1 rounded-control border text-[13.5px] font-medium', tab === key ? 'border-accent bg-accent-soft text-accent-text' : 'border-line')}>{label}</button>
+            className={cn('h-8 flex-1 rounded-full text-[13.5px] font-medium', tab === key ? 'bg-surface text-ink shadow-bubble' : 'text-muted')}>{label}</button>
         ))}
       </div>
       {tab && (
-        <div className="mt-3">
+        <div className="mt-2.5 mb-1.5">
           {failed ? <p role="alert" className="text-[13.5px] text-danger">Couldn’t load shared items.</p>
             : !items ? <div className="flex justify-center py-4"><Spinner label="Loading" /></div>
             : items.length === 0 ? <p className="py-3 text-center text-[13.5px] text-faint">No {tab === 'image' ? 'photos' : 'files'} shared yet.</p>
             : tab === 'image' ? (
               <div className="grid grid-cols-3 gap-1">
-                {items.map((a) => <ImageAttachment key={a.mediaId} attachment={a} onOpen={() => setViewer(a)} className="relative block aspect-square overflow-hidden rounded-[8px] bg-raised" />)}
+                {items.map((a) => <ImageAttachment key={a.mediaId} attachment={a} onOpen={() => setViewer(a.mediaId)} className="relative block aspect-square overflow-hidden rounded-[10px] bg-raised" />)}
               </div>
             ) : <div className="space-y-1.5">{items.map((a) => <FileAttachment key={a.mediaId} attachment={a} />)}</div>}
         </div>
       )}
-      {viewer && <ImageViewer attachment={viewer} onClose={() => setViewer(null)} />}
+      {viewer && <ImageViewer items={data.image ?? []} startId={viewer} onClose={() => setViewer(null)} />}
     </Section>
   );
 }

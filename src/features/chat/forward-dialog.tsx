@@ -44,7 +44,7 @@ export function ForwardDialog({ sourceId, message, onClose }: { sourceId: string
           const selected = chosen.includes(id);
           return (
             <li key={id}>
-              <label className="flex min-h-13 cursor-pointer items-center gap-3 rounded-control px-1.5 hover:bg-raised">
+              <label className="flex min-h-13 cursor-pointer items-center gap-3 rounded-control px-1.5 hover:bg-hover">
                 <Avatar name={e.title} src={e.avatarUrl} seed={e.peerId ?? id} size={36} />
                 <span className="min-w-0 flex-1 truncate font-medium">{e.title}</span>
                 <input type="checkbox" className="size-5 accent-[var(--accent)]" checked={selected}

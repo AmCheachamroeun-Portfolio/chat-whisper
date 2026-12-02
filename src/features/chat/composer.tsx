@@ -1,45 +1,38 @@
 'use client';
 
-import { ArrowUp, Check, FileText, Image as ImageIcon, Mic, Paperclip, Pencil, Reply, RotateCcw, Smile, Square, Trash2, X } from 'lucide-react';
+import { ArrowUp, Check, FileText, Image as ImageIcon, Mic, Pencil, Plus, Reply, RotateCcw, Smile, Square, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { IconButton } from '@/components/ui/button';
 import { ContextMenu, type Anchor } from '@/components/ui/menu';
 import { Spinner } from '@/components/ui/spinner';
-import { useSession } from '@/features/auth/session';
-import { compressImage, uploadMedia } from '@/features/media/upload';
+import { compressImage } from '@/features/media/compress';
 import { useRecorder } from '@/features/media/use-recorder';
 import { VoicePlayer } from '@/features/media/voice-player';
-import { useTypingSignal } from '@/features/presence/typing';
 import { FILE_TYPES, IMAGE_MIME_TYPES, LIMITS } from '@/lib/constants';
 import { validateUpload } from '@/lib/validation/schemas';
 import { toastError } from '@/stores/toast';
-import type { Conversation, Message, ReplyRef } from '@/types/models';
+import type { Message } from '@/types/models';
 import { formatBytes, formatDuration } from '@/utils/format';
-import { loadDraft, saveDraft } from './drafts';
+import { replyRefFor, type ComposerDriver, type UploadItem } from './composer-driver';
 import { EmojiPicker } from './emoji-picker';
 import { previewText } from './model';
-import { enqueue } from './outbox';
-import { editMessage, newMessageId } from './repository';
 
-interface Pending { file: Blob; name: string; kind: 'image' | 'file'; preview: string | null }
+interface Pending extends UploadItem { kind: 'image' | 'file'; preview: string | null }
 interface Upload { progress: number; error: string | null }
 
-export const replyRefFor = (m: Message): ReplyRef => ({
-  id: m.id, senderId: m.senderId, type: m.type === 'system' ? 'text' : m.type,
-  preview: previewText(m.type, m.text, m.attachment?.name),
-});
+const SEND = 'flex size-10 shrink-0 items-center justify-center rounded-full bg-accent text-accent-ink transition-[transform,background-color,opacity] hover:bg-accent-hover active:scale-92 disabled:opacity-45';
 
-export function Composer({ conversation, replyTo, editing, replyName, onDone, onSent }: {
-  conversation: Conversation;
+export function Composer({ driver, replyTo, editing, replyName, prefill, onDone, onSent }: {
+  driver: ComposerDriver;
   replyTo: Message | null;
   editing: Message | null;
   replyName: string;
+  /** Text offered by a suggestion, such as "Say hello". A new `at` applies it again. */
+  prefill?: { text: string; at: number } | null;
   onDone: () => void;
   onSent: () => void;
 }) {
-  const uid = useSession((s) => s.uid!);
-  const enterToSend = useSession((s) => s.preferences.enterToSend);
-  const cid = conversation.id;
+  const { loadDraft, saveDraft, typing, enterToSend } = driver;
   const [draft, setDraft] = useState('');
   const [editText, setEditText] = useState('');
   const [pending, setPending] = useState<Pending | null>(null);
@@ -50,17 +43,19 @@ export function Composer({ conversation, replyTo, editing, replyName, onDone, on
   const photoInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const abort = useRef<AbortController | null>(null);
-  const typing = useTypingSignal(cid, uid, !conversation.locked);
   const recorder = useRecorder();
+  const closeEmoji = useCallback(() => setEmoji(false), []);
 
   const text = editing ? editText : draft;
   const busy = upload !== null && upload.error === null;
 
   useEffect(() => {
     let live = true;
-    void loadDraft(cid).then((saved) => { if (live) setDraft((current) => current || saved); });
-    return () => { live = false; abort.current?.abort(); };
-  }, [cid]);
+    void loadDraft().then((saved) => { if (live) setDraft((current) => current || saved); });
+    return () => { live = false; };
+  }, [loadDraft]);
+
+  useEffect(() => () => abort.current?.abort(), []);
 
   // Entering edit mode loads the message text without touching the saved draft.
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -68,6 +63,17 @@ export function Composer({ conversation, replyTo, editing, replyName, onDone, on
     setEditingId(editing?.id ?? null);
     setEditText(editing?.text ?? '');
   }
+
+  const [prefilled, setPrefilled] = useState(0);
+  if (prefill && prefill.at !== prefilled) {
+    setPrefilled(prefill.at);
+    setDraft(prefill.text);
+  }
+  useEffect(() => {
+    if (!prefill) return;
+    saveDraft(prefill.text);
+    textarea.current?.focus();
+  }, [prefill, saveDraft]);
 
   useEffect(() => { if (editing || replyTo) textarea.current?.focus(); }, [editing, replyTo]);
 
@@ -85,7 +91,7 @@ export function Composer({ conversation, replyTo, editing, replyName, onDone, on
     if (editing) setEditText(next);
     else {
       setDraft(next);
-      saveDraft(cid, next);
+      saveDraft(next);
       if (next.trim()) typing.signal(); else typing.stop();
     }
   };
@@ -104,6 +110,7 @@ export function Composer({ conversation, replyTo, editing, replyName, onDone, on
     const kind = isImage ? 'image' : 'file';
     const problem = validateUpload({ kind, name: prepared.name, mime: prepared.blob.type, size: prepared.blob.size });
     if (problem) return toastError(Object.assign(new Error(problem), { name: 'ClientError' }));
+    abort.current?.abort();
     setUpload(null);
     setPending({ file: prepared.blob, name: prepared.name, kind, preview: isImage ? URL.createObjectURL(prepared.blob) : null });
     textarea.current?.focus();
@@ -111,19 +118,22 @@ export function Composer({ conversation, replyTo, editing, replyName, onDone, on
 
   const finishSend = () => { typing.stop(); onSent(); onDone(); };
 
-  const uploadAndQueue = async (item: { file: Blob; name: string; kind: 'image' | 'file' | 'voice'; duration?: number }, caption: string) => {
-    abort.current = new AbortController();
+  const uploadAndSend = async (item: UploadItem, caption: string) => {
+    const controller = new AbortController();
+    abort.current = controller;
     setUpload({ progress: 0, error: null });
     const reply = replyTo ? replyRefFor(replyTo) : null;
     try {
-      const attachment = await uploadMedia({
-        ...item, purpose: 'attachment', conversationId: cid, signal: abort.current.signal,
-        onProgress: (progress) => setUpload({ progress, error: null }),
-      });
-      await enqueue({ id: newMessageId(cid), conversationId: cid, type: item.kind, text: caption, replyTo: reply, attachment });
+      const attachment = await driver.upload(
+        { file: item.file, name: item.name, kind: item.kind, duration: item.duration },
+        { signal: controller.signal, onProgress: (progress) => { if (!controller.signal.aborted) setUpload({ progress, error: null }); } },
+      );
+      await driver.send({ type: item.kind, text: caption, replyTo: reply, attachment });
       setUpload(null);
       return true;
     } catch (error) {
+      // A newer upload may already own the progress bar.
+      if (abort.current !== controller) return false;
       if ((error as Error).name === 'AbortError') setUpload(null);
       else setUpload({ progress: 0, error: (error as Error).name === 'ClientError' ? (error as Error).message : 'Upload failed.' });
       return false;
@@ -135,16 +145,16 @@ export function Composer({ conversation, replyTo, editing, replyName, onDone, on
     if (busy) return;
     if (editing) {
       if (!value && editing.type === 'text') return;
-      if (value !== editing.text) editMessage(conversation, editing, value).catch(() => toastError(null, "Couldn't save your edit."));
+      if (value !== editing.text) driver.edit(editing, value).catch(() => toastError(null, "Couldn't save your edit."));
       onDone();
     } else if (pending) {
-      if (await uploadAndQueue(pending, value)) {
-        setPending(null); setDraft(''); saveDraft(cid, ''); finishSend();
+      if (await uploadAndSend(pending, value)) {
+        setPending(null); setDraft(''); saveDraft(''); finishSend();
       }
     } else if (value) {
-      setDraft(''); saveDraft(cid, '');
+      setDraft(''); saveDraft('');
       finishSend();
-      await enqueue({ id: newMessageId(cid), conversationId: cid, type: 'text', text: value, replyTo: replyTo ? replyRefFor(replyTo) : null, attachment: null });
+      await driver.send({ type: 'text', text: value, replyTo: replyTo ? replyRefFor(replyTo) : null, attachment: null });
     }
     textarea.current?.focus();
   };
@@ -165,105 +175,109 @@ export function Composer({ conversation, replyTo, editing, replyName, onDone, on
   const sendRecording = async () => {
     if (voice.phase !== 'preview') return;
     const { blob, name, duration } = voice.recording;
-    if (await uploadAndQueue({ file: blob, name, kind: 'voice', duration }, '')) { recorder.cancel(); finishSend(); }
+    if (await uploadAndSend({ file: blob, name, kind: 'voice', duration }, '')) { recorder.cancel(); finishSend(); }
   };
 
   const context = editing ?? replyTo;
+  const recording = voice.phase === 'recording' || voice.phase === 'preview';
+  const percent = Math.round((upload?.progress ?? 0) * 100);
+
+  const progress = upload && !upload.error && (
+    <div className="mt-1.5 flex items-center gap-2.5">
+      <progress max={1} value={upload.progress} aria-label="Upload progress" className="h-1 min-w-0 flex-1 overflow-hidden rounded-full [&::-moz-progress-bar]:bg-accent [&::-webkit-progress-bar]:bg-line [&::-webkit-progress-value]:bg-accent [&::-webkit-progress-value]:transition-[width]" />
+      <span className="text-[12px] text-faint tabular-nums">{percent}%</span>
+      <button type="button" className="text-[12.5px] font-semibold text-accent-text" onClick={() => abort.current?.abort()}>Cancel</button>
+    </div>
+  );
+  const failure = upload?.error && (
+    <p role="alert" className="mt-1 flex items-center gap-2.5 text-[13px] text-danger">
+      <span className="min-w-0 flex-1">{upload.error}</span>
+      <button type="button" className="flex items-center gap-1 font-semibold" onClick={() => void (voice.phase === 'preview' ? sendRecording() : submit())}><RotateCcw className="size-3.5" />Retry</button>
+    </p>
+  );
 
   return (
-    <div className="pb-safe shrink-0 border-t border-line bg-surface">
-      <div className="relative mx-auto max-w-3xl px-2.5 py-2.5 md:px-4">
-        {context && (
-          <div className="mb-2 flex items-center gap-3 rounded-control border-l-[3px] border-accent bg-raised py-1.5 pr-1 pl-3">
-            {editing ? <Pencil className="size-4 shrink-0 text-accent-text" aria-hidden="true" /> : <Reply className="size-4 shrink-0 text-accent-text" aria-hidden="true" />}
-            <div className="min-w-0 flex-1 text-[13px]">
-              <p className="font-semibold">{editing ? 'Editing message' : `Replying to ${replyName}`}</p>
-              <p className="truncate text-faint">{previewText(context.type, context.text, context.attachment?.name)}</p>
-            </div>
-            <IconButton label={editing ? 'Cancel editing' : 'Cancel reply'} onClick={onDone}><X className="size-4" /></IconButton>
-          </div>
-        )}
-
-        {pending && !editing && (
-          <div className="mb-2 flex items-center gap-3 rounded-control border border-line bg-canvas p-2">
-            {pending.preview ? (
-              // eslint-disable-next-line @next/next/no-img-element -- local object URL preview
-              <img src={pending.preview} alt="Selected image preview" className="size-14 rounded-[6px] object-cover" />
-            ) : <span className="flex size-14 items-center justify-center rounded-[6px] bg-raised"><FileText className="size-5 text-muted" /></span>}
-            <div className="min-w-0 flex-1 text-[13px]">
-              <p className="truncate font-medium">{pending.name}</p>
-              <p className="text-faint">{formatBytes(pending.file.size)}</p>
-            </div>
-            <IconButton label={busy ? 'Cancel upload' : 'Remove attachment'} onClick={() => { abort.current?.abort(); setPending(null); setUpload(null); }}><X className="size-4" /></IconButton>
-          </div>
-        )}
-
-        {upload && (
-          <div className="mb-2 text-[13px]">
-            {upload.error ? (
-              <p role="alert" className="flex items-center gap-2 text-danger">
-                <span className="flex-1">{upload.error}</span>
-                <button type="button" className="flex items-center gap-1 font-semibold" onClick={() => void (voice.phase === 'preview' ? sendRecording() : submit())}><RotateCcw className="size-3.5" />Retry</button>
-              </p>
-            ) : (
-              <div className="flex items-center gap-3">
-                <progress max={1} value={upload.progress} aria-label="Upload progress" className="h-1 flex-1 overflow-hidden rounded-full [&::-moz-progress-bar]:bg-accent [&::-webkit-progress-bar]:bg-raised [&::-webkit-progress-value]:bg-accent" />
-                <span className="text-faint tabular-nums">{Math.round(upload.progress * 100)}%</span>
-                <button type="button" className="font-medium text-muted" onClick={() => abort.current?.abort()}>Cancel</button>
+    <div className="pb-safe px-2 pt-1 md:px-3">
+      <div className="relative mx-auto mb-2 max-w-3xl md:mb-3">
+        {emoji && <EmojiPicker onPick={insert} onClose={closeEmoji} />}
+        <div className="glass rounded-[24px] p-1.5">
+          {context && (
+            <div className="animate-rise mb-1.5 flex items-center gap-3 rounded-[18px] bg-surface/75 py-1.5 pr-1.5 pl-3">
+              {editing ? <Pencil className="size-4 shrink-0 text-accent-text" aria-hidden="true" /> : <Reply className="size-4 shrink-0 text-accent-text" aria-hidden="true" />}
+              <div className="min-w-0 flex-1 border-l-2 border-accent pl-2.5 text-[13px]">
+                <p className="font-semibold">{editing ? 'Editing message' : `Replying to ${replyName}`}</p>
+                <p className="truncate text-faint">{previewText(context.type, context.text, context.attachment?.name)}</p>
               </div>
-            )}
-          </div>
-        )}
-
-        {voice.phase === 'recording' || voice.phase === 'preview' ? (
-          <div className="flex items-center gap-2">
-            <IconButton label="Delete recording" onClick={() => { abort.current?.abort(); recorder.cancel(); setUpload(null); }}><Trash2 className="size-5" /></IconButton>
-            {voice.phase === 'recording' ? (
-              <>
-                <div role="status" className="flex h-11 flex-1 items-center gap-3 rounded-control bg-danger-soft px-3">
-                  <span className="size-2.5 animate-pulse rounded-full bg-danger" aria-hidden="true" />
-                  <span className="font-medium">Recording</span>
-                  <span className="ml-auto tabular-nums">{formatDuration(voice.seconds)}</span>
-                </div>
-                <IconButton label="Stop recording" onClick={recorder.stop} className="bg-raised text-ink"><Square className="size-4 fill-current" /></IconButton>
-              </>
-            ) : (
-              <>
-                <div className="flex min-w-0 flex-1 justify-center"><VoicePlayer seed="preview" duration={voice.recording.duration} resolveSrc={async () => voice.recording.url} /></div>
-                <button type="button" aria-label="Send voice message" disabled={busy} onClick={() => void sendRecording()} className="flex size-10 items-center justify-center rounded-control bg-accent text-accent-ink disabled:opacity-50">
-                  {busy ? <Spinner /> : <ArrowUp className="size-5" />}
-                </button>
-              </>
-            )}
-          </div>
-        ) : (
-          <form onSubmit={(e) => { e.preventDefault(); void submit(); }} className="flex items-end gap-1.5">
-            {!editing && (
-              <IconButton label="Attach" disabled={busy} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.left, y: r.top - 100 }); }}>
-                <Paperclip className="size-5" strokeWidth={1.75} />
-              </IconButton>
-            )}
-            <div className="flex min-w-0 flex-1 items-end rounded-[11px] border border-line-strong bg-canvas focus-within:border-accent">
-              <textarea
-                ref={textarea} rows={1} value={text} aria-label="Message" placeholder={pending ? 'Add a caption' : 'Write a message'}
-                onChange={(e) => change(e.target.value)} onKeyDown={onKeyDown}
-                onPaste={(e) => { const file = e.clipboardData.files[0]; if (file && !editing) { e.preventDefault(); void attach(file); } }}
-                className="scroll-area block max-h-40 min-h-10 w-full resize-none bg-transparent py-[9px] pl-3 text-[16px] leading-[22px] outline-none placeholder:text-faint md:text-[15px]"
-              />
-              <IconButton label="Emoji" data-emoji-toggle active={emoji} onClick={() => setEmoji((v) => !v)} className="!size-10"><Smile className="size-5" strokeWidth={1.75} /></IconButton>
+              <IconButton label={editing ? 'Cancel editing' : 'Cancel reply'} onClick={onDone} className="!size-8"><X className="size-4" /></IconButton>
             </div>
-            {text.trim() || pending || editing || voice.phase === 'starting' ? (
-              <button type="submit" aria-label={editing ? 'Save edit' : 'Send message'} disabled={busy || voice.phase === 'starting' || (!!editing && editing.type === 'text' && !text.trim())}
-                className="flex size-10.5 shrink-0 items-center justify-center rounded-[11px] bg-accent text-accent-ink transition-transform active:scale-95 disabled:opacity-50">
-                {busy || voice.phase === 'starting' ? <Spinner /> : editing ? <Check className="size-5" /> : <ArrowUp className="size-5" strokeWidth={2.25} />}
-              </button>
-            ) : (
-              <IconButton label="Record voice message" onClick={() => void recorder.start()} className="!size-10.5"><Mic className="size-5" strokeWidth={1.75} /></IconButton>
-            )}
-          </form>
-        )}
-        {voice.phase === 'idle' && voice.error && <p role="alert" className="mt-1.5 text-[13px] text-danger">{voice.error}</p>}
-        {emoji && <EmojiPicker onPick={insert} onClose={() => setEmoji(false)} />}
+          )}
+
+          {pending && !editing && (
+            <div className="animate-rise mb-1.5 flex items-center gap-3 rounded-[18px] bg-surface/75 p-2">
+              {pending.preview ? (
+                // eslint-disable-next-line @next/next/no-img-element -- local object URL preview
+                <img src={pending.preview} alt="Selected image preview" className="size-16 shrink-0 rounded-[12px] object-cover" />
+              ) : <span className="flex size-16 shrink-0 items-center justify-center rounded-[12px] bg-accent-soft text-accent-text"><FileText className="size-6" strokeWidth={1.6} /></span>}
+              <div className="min-w-0 flex-1 text-[13px]">
+                <p className="truncate font-medium">{pending.name}</p>
+                <p className="text-faint">{busy ? 'Uploading' : formatBytes(pending.file.size)}</p>
+                {progress}
+                {failure}
+              </div>
+              <IconButton label="Remove attachment" className="!size-8 self-start" onClick={() => { abort.current?.abort(); setPending(null); setUpload(null); }}><X className="size-4" /></IconButton>
+            </div>
+          )}
+
+          {!pending && upload && <div className="mb-1.5 px-3">{progress}{failure}</div>}
+
+          {recording ? (
+            <div className="flex items-center gap-1.5">
+              <IconButton label="Delete recording" onClick={() => { abort.current?.abort(); recorder.cancel(); setUpload(null); }}><Trash2 className="size-5" strokeWidth={1.75} /></IconButton>
+              {voice.phase === 'recording' ? (
+                <>
+                  <div role="status" className="flex h-10 flex-1 items-center gap-3 rounded-full bg-danger-soft px-4">
+                    <span className="size-2.5 animate-pulse rounded-full bg-danger" aria-hidden="true" />
+                    <span className="font-medium">Recording</span>
+                    <span className="ml-auto tabular-nums">{formatDuration(voice.seconds)}</span>
+                  </div>
+                  <IconButton label="Stop recording" onClick={recorder.stop} className="bg-surface text-ink"><Square className="size-4 fill-current" /></IconButton>
+                </>
+              ) : (
+                <>
+                  <div className="flex min-w-0 flex-1 justify-center rounded-[18px] bg-surface/75 px-2 py-1"><VoicePlayer seed="preview" duration={voice.recording.duration} resolveSrc={async () => voice.recording.url} /></div>
+                  <button type="button" aria-label="Send voice message" disabled={busy} onClick={() => void sendRecording()} className={SEND}>
+                    {busy ? <Spinner /> : <ArrowUp className="size-5" strokeWidth={2.25} />}
+                  </button>
+                </>
+              )}
+            </div>
+          ) : (
+            <form onSubmit={(e) => { e.preventDefault(); void submit(); }} className="flex items-end gap-1.5">
+              {!editing && (
+                <IconButton label="Attach" aria-haspopup="menu" disabled={busy} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.left, y: r.top - 104 }); }}>
+                  <Plus className="size-[22px]" strokeWidth={1.75} />
+                </IconButton>
+              )}
+              <div className="flex min-w-0 flex-1 items-end rounded-[20px] border border-line bg-surface/90 transition-colors focus-within:border-accent">
+                <textarea
+                  ref={textarea} rows={1} value={text} aria-label="Message" placeholder={pending ? 'Add a caption' : 'Write a message'}
+                  onChange={(e) => change(e.target.value)} onKeyDown={onKeyDown}
+                  onPaste={(e) => { const file = e.clipboardData.files[0]; if (file && !editing) { e.preventDefault(); void attach(file); } }}
+                  className="scroll-area block max-h-40 min-h-[38px] w-full resize-none bg-transparent py-2 pl-3.5 text-[16px] leading-[22px] outline-none placeholder:text-faint md:text-[length:var(--message-size,15px)]"
+                />
+                <IconButton label="Emoji" data-emoji-toggle active={emoji} aria-expanded={emoji} onClick={() => setEmoji((v) => !v)} className="!size-[38px]"><Smile className="size-5" strokeWidth={1.75} /></IconButton>
+              </div>
+              {text.trim() || pending || editing || voice.phase === 'starting' ? (
+                <button type="submit" aria-label={editing ? 'Save edit' : 'Send message'} disabled={busy || voice.phase === 'starting' || (!!editing && editing.type === 'text' && !text.trim())} className={SEND}>
+                  {busy || voice.phase === 'starting' ? <Spinner /> : editing ? <Check className="size-5" strokeWidth={2.25} /> : <ArrowUp className="size-5" strokeWidth={2.25} />}
+                </button>
+              ) : (
+                <IconButton label="Record voice message" onClick={() => void recorder.start()}><Mic className="size-5" strokeWidth={1.75} /></IconButton>
+              )}
+            </form>
+          )}
+          {voice.phase === 'idle' && voice.error && <p role="alert" className="px-3 py-1.5 text-[13px] text-danger">{voice.error}</p>}
+        </div>
       </div>
 
       <input ref={photoInput} type="file" hidden accept={IMAGE_MIME_TYPES.join(',')} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void attach(f); }} />

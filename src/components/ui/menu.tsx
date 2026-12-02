@@ -80,7 +80,7 @@ export function ContextMenu({ anchor, items, onClose, header, label }: {
     <div
       ref={ref}
       onKeyDown={onKeyDown}
-      className="animate-rise fixed z-50 min-w-52 rounded-surface border border-line bg-surface p-1.5 shadow-float"
+      className="glass-strong animate-rise fixed z-50 min-w-52 rounded-surface p-1.5"
       style={position ?? { left: anchor.x, top: anchor.y, opacity: 0 }}
     >
       <div role="menu" aria-label={label}>
@@ -93,8 +93,8 @@ export function ContextMenu({ anchor, items, onClose, header, label }: {
             tabIndex={-1}
             onClick={() => { onClose(); item.onSelect(); }}
             className={cn(
-              'flex h-10 w-full items-center gap-3 rounded-control px-2.5 text-left text-[14px] hover:bg-hover focus:bg-hover focus:outline-none',
-              item.danger && 'text-danger',
+              'flex h-10 w-full items-center gap-3 rounded-[9px] px-2.5 text-left text-[14px] hover:bg-accent hover:text-accent-ink focus:bg-accent focus:text-accent-ink focus:outline-none',
+              item.danger && 'text-danger hover:bg-danger-soft hover:text-danger focus:bg-danger-soft focus:text-danger',
             )}
           >
             <item.icon className="size-4" strokeWidth={1.75} aria-hidden="true" />

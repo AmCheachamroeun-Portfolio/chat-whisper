@@ -27,3 +27,6 @@ knowledge/.obsidian/
 .obsidian/
 .claude/skills/graphify/
 .claude/settings.local.json
+
+# Screenshots and video for the portfolio, kept on this computer
+portfolio-assets/

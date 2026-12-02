@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const repository = vi.hoisted(() => ({ commitMessage: vi.fn(), messageExists: vi.fn() }));
+const repository = vi.hoisted(() => ({ commitMessage: vi.fn(), messageExists: vi.fn(), messageWasDeleted: vi.fn() }));
 vi.mock('@/features/chat/repository', () => repository);
 
 import { loadDraft, resetDrafts, saveDraft } from '@/features/chat/drafts';
@@ -15,6 +15,7 @@ beforeEach(async () => {
   vi.resetAllMocks();
   repository.commitMessage.mockResolvedValue(undefined);
   repository.messageExists.mockResolvedValue(false);
+  repository.messageWasDeleted.mockResolvedValue(false);
   // Node has no IndexedDB, so this exercises the in-memory fallback.
   await startOutbox('alice', () => true);
 });
@@ -27,13 +28,31 @@ describe('outbox', () => {
     expect(sentIds()).toEqual(['1', '2']);
   });
 
-  it('marks a rejected message as failed and resends the same ID on retry', async () => {
-    repository.commitMessage.mockRejectedValueOnce(new Error('rejected'));
+  it('retries a passing rejection by itself, keeping the order', async () => {
+    repository.commitMessage.mockRejectedValueOnce(new Error('too fast'));
+    await enqueue(draft('1'));
+    await enqueue(draft('2'));
+    await settled(() => expect(useOutbox.getState().items).toEqual([]));
+    expect(sentIds()).toEqual(['1', '1', '2']);
+  });
+
+  it('marks a repeatedly rejected message as failed and resends the same ID on retry', async () => {
+    repository.commitMessage.mockRejectedValue(new Error('rejected'));
     await enqueue(draft('1'));
     await settled(() => expect(useOutbox.getState().items[0]?.status).toBe('failed'));
+    expect(sentIds()).toEqual(['1', '1', '1']);
+    repository.commitMessage.mockResolvedValue(undefined);
     await retry('1');
     await settled(() => expect(useOutbox.getState().items).toEqual([]));
-    expect(sentIds()).toEqual(['1', '1']);
+    expect(sentIds()).toEqual(['1', '1', '1', '1']);
+  });
+
+  it('removes quoted words when the original was deleted while the reply waited', async () => {
+    repository.commitMessage.mockRejectedValueOnce(new Error('rejected'));
+    repository.messageWasDeleted.mockResolvedValue(true);
+    await enqueue({ ...draft('1'), replyTo: { id: 'q', senderId: 'bob', type: 'text', preview: 'secret' } });
+    await settled(() => expect(useOutbox.getState().items).toEqual([]));
+    expect(repository.commitMessage.mock.calls[1]![1].replyTo.preview).toBe('Message deleted');
   });
 
   it('treats a rejection for an already delivered ID as success', async () => {
@@ -45,7 +64,9 @@ describe('outbox', () => {
   });
 
   it('lets a failed message be discarded without blocking later ones', async () => {
-    repository.commitMessage.mockRejectedValueOnce(new Error('rejected'));
+    repository.commitMessage.mockImplementation(async (_uid, item) => {
+      if (item.id === '1') throw new Error('rejected');
+    });
     await enqueue(draft('1'));
     await enqueue(draft('2'));
     await settled(() => expect(useOutbox.getState().items.map((i) => i.id)).toEqual(['1']));

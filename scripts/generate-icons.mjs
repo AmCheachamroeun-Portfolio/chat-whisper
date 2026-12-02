@@ -7,7 +7,7 @@ import sharp from 'sharp';
 
 const source = await readFile('src/app/icon.svg', 'utf8');
 // Full-bleed square for platforms that apply their own mask.
-const square = source.replace('rx="17"', 'rx="0"');
+const square = source.replace('rx="19"', 'rx="0"');
 const maskable = square.replace('<g>', '<g transform="translate(6.4 6.4) scale(0.8)">');
 const png = (svg, size) => sharp(Buffer.from(svg), { density: 72 * (size / 64) }).resize(size, size).png().toBuffer();
 

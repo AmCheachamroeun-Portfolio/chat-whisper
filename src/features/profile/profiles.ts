@@ -61,8 +61,7 @@ export function useProfile(uid: string | null | undefined): PublicProfile | null
   return profile;
 }
 
-export const displayNameOf = (profile: PublicProfile | null | undefined) =>
-  profile === null ? 'Deleted account' : (profile?.displayName ?? '…');
+export { displayNameOf } from './names';
 
 /** Indexed prefix search on username; never downloads the directory. */
 export async function searchProfiles(term: string, max = 10): Promise<PublicProfile[]> {

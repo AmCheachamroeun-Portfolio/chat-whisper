@@ -21,13 +21,13 @@ import { cn } from '@/utils/cn';
 export function NewConversation() {
   const [mode, setMode] = useState<'direct' | 'group'>('direct');
   return (
-    <div className="flex min-w-0 flex-1 flex-col bg-surface">
-      <PageHeader title="New conversation" leading={<Link href="/chats" aria-label="Back to chats" className="-ml-2 flex size-10 items-center justify-center md:hidden"><ChevronLeft className="size-6" /></Link>} />
+    <div className="panel flex min-w-0 flex-1 flex-col">
+      <PageHeader title="New conversation" leading={<Link href="/chats" aria-label="Back to chats" className="-ml-2 flex size-10 items-center justify-center rounded-full text-accent-text hover:bg-hover md:hidden"><ChevronLeft className="size-6" /></Link>} />
       <div className="scroll-area pb-safe flex-1">
         <div className="mx-auto max-w-md px-4 py-5">
-          <div className="mb-5 grid grid-cols-2 gap-1 rounded-[10px] bg-raised p-1" role="group" aria-label="Conversation type">
+          <div className="mb-5 grid grid-cols-2 gap-1 rounded-full bg-hover p-[3px]" role="group" aria-label="Conversation type">
             {([['direct', 'Direct message'], ['group', 'New group']] as const).map(([key, label]) => (
-              <button key={key} type="button" aria-pressed={mode === key} onClick={() => setMode(key)} className={cn('h-9 rounded-[7px] text-[14px] font-medium', mode === key ? 'bg-surface shadow-sm' : 'text-muted')}>{label}</button>
+              <button key={key} type="button" aria-pressed={mode === key} onClick={() => setMode(key)} className={cn('h-9 rounded-full text-[14px] font-medium transition-colors', mode === key ? 'bg-surface shadow-bubble' : 'text-muted')}>{label}</button>
             ))}
           </div>
           {mode === 'direct' ? <DirectPicker /> : <GroupForm />}

@@ -43,6 +43,19 @@ describe('applyLiveWindow', () => {
   });
 });
 
+describe('changes that are still on their way', () => {
+  it('show at once without marking a delivered message as sending', () => {
+    const held = [message('1', { createdAt: 1 })];
+    const edited = message('1', { createdAt: 1, text: 'edited', pending: true });
+    expect(applyLiveWindow(held, [edited], new Set()).messages[0]).toMatchObject({ text: 'edited', pending: false });
+  });
+
+  it('keep a message that was never delivered marked as sending', () => {
+    const held = [message('1', { pending: true })];
+    expect(applyLiveWindow(held, held, new Set()).messages[0]).toMatchObject({ pending: true });
+  });
+});
+
 describe('buildTimeline', () => {
   const kinds = (items: ReturnType<typeof buildTimeline>) => items.map((i) => i.kind);
 

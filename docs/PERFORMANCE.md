@@ -1,10 +1,10 @@
 # Performance and cost
 
-Firestore charges per document **read** and **write**. The figures here are estimates from the code, **not measurements**. Check the Firebase usage dashboard once the app is connected.
+Firestore charges per document **read** and **write**. The Firebase and Cloudinary figures here are estimates from the code, **not measurements**. Check the Firebase usage dashboard once the app is connected.
 
 ## Keeping cost down
 
-- Only the open chat streams messages (latest 30); older ones page in 30 at a time.
+- Only the open chat streams messages: 30, growing to at most 120 as new ones arrive; older ones page in 30 at a time.
 - The conversation list loads 40 at a time.
 - Unread counts come from two numbers, with no per-message read records.
 - Profiles are cached for 10 minutes and requests are shared.
@@ -19,7 +19,8 @@ Firestore charges per document **read** and **write**. The figures here are esti
 | While | Listeners |
 | --- | --- |
 | Signed in | own profile, own account, conversations, conversation settings, read positions, notifications |
-| Chat open | + latest messages, members; presence and typing |
+| Chat open | + latest messages, up to 4 older pages, members; presence and typing |
+| Pinned or open conversations outside the loaded list | + one per conversation (pinned limited to 20) |
 | Contacts or blocked screens | + that list |
 
 ## Estimated Firestore operations
@@ -30,12 +31,13 @@ C = conversations loaded, N = people in a group.
 | --- | --- | --- |
 | Open the app, empty cache | about 2 + C (list) + C (read positions) + saved settings + up to 30 notifications + one per direct contact shown | 0 |
 | Open a chat | up to 30 messages + N members | 1 if there was something unread |
+| Busy chat left open | the window is re-read each time it widens (at most 3 times: 60, 90, 120) | 0 |
 | Send a text message | a few reads made by the rules | 3 |
 | Each recipient with the app open | about 1, or about 3 with the chat open | 1 when they read it |
 | Each read-position update | about 1 for that reader + 1 per person viewing the chat | (counted above) |
 | Edit | rules reads | 1–2 |
 | React | rules reads | 1 |
-| Delete | about 4–5 (server, including rate limit) | 2–3, plus file cleanup |
+| Delete | about 4–5 (server, including rate limit) + replies quoting it + 1 repair check where memberships change | 2–3 + one per quoting reply, plus file cleanup |
 | Any server request | 1 for rate limiting + the action's own | 1 for rate limiting + the action's own |
 | Upload a file | about 5 | about 4 |
 | Open a private file (new link) | 3 | 1 |
@@ -69,7 +71,18 @@ Storage and downloads use credits; private downloads go through Cloudinary's API
 
 ## Front-end
 
-Static pages where possible, fonts served by the app with only needed files, lazy images, and limited motion that respects "reduce motion". No Lighthouse or load measurements have been taken.
+Static pages where possible, fonts served by the app with only needed files, lazy images, and short CSS transitions that respect "reduce motion". The animation library was removed.
+
+Measured on 30 November 2026 with Chrome against a local production build without service credentials (compressed bytes for the first load):
+
+| Page | Before | After |
+| --- | --- | --- |
+| Landing `/` | 609 KB | 585 KB |
+| `/sign-in` | 590 KB | 556 KB |
+| `/chats` (setup screen) | 547 KB | 519 KB |
+| `/demo` | — | 599 KB |
+
+All JavaScript files together went from 2.04 MB to 1.97 MB uncompressed. Style sheets grew from 40 KB to 53 KB uncompressed. These are download sizes only: no Lighthouse, frame-rate or low-end phone measurements were taken. Blur is the likeliest cost on weak hardware, which is why it turns off there.
 
 ## Free-tier fit
 

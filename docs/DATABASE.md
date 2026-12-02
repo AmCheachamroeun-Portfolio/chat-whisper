@@ -18,6 +18,7 @@ Types: `src/types/models.ts`. Rules: `firestore.rules`, `database.rules.json`. "
 | `conversations/{cid}/messages/{mid}` | senderId, type, text, createdAt, editedAt, deletedAt, replyTo, forwarded, attachment, reactions, system | Members | Create, edit and react by rules; delete, forward and system messages by server |
 | `media/{id}` | ownerId, purpose, kind, conversationId, publicId, resourceType, deliveryType, name, mime, bytes, format, width, height, url, status, createdAt | Server | Server |
 | `rateLimits/{uid_action}` | windowStart, count, expiresAt | Server | Server |
+| `mirrorRepairs/{cid}` | uids, requestedAt | Server | Server (written only when a mirror update fails) |
 
 Notification types: `group_added`, `group_removed`, `role_changed`, `ownership`. Message types: `text`, `image`, `file`, `voice`, `system`.
 
@@ -27,7 +28,7 @@ Notification types: `group_added`, `group_removed`, `role_changed`, `ownership`.
 - **Usernames** are unique because each is its own document, claimed in a transaction.
 - **No unbounded lists.** `memberIds` is capped at 50; reactions hold at most one entry per member; messages are separate documents.
 - **Timestamps** come from the server.
-- **Deleting a message** blanks its content and keeps a marker, so order and replies stay stable.
+- **Deleting a message** blanks its content and keeps a marker, so order and replies stay stable. Replies quoting it have their copied words replaced with "Message deleted".
 
 ### Queries and indexes
 
@@ -40,6 +41,8 @@ Notification types: `group_added`, `group_removed`, `role_changed`, `ownership`.
 | Username prefix search, up to 20 | Automatic |
 | Notifications newest first, 30 | Automatic |
 | Media records sharing a file (before deleting it) | Automatic |
+| Replies quoting a deleted message (`replyTo.id`) | Automatic |
+| Pending mirror repairs, up to 5 | Automatic |
 
 ## Realtime Database
 
@@ -57,4 +60,4 @@ Rules can check these mirrors even though clients cannot read them.
 
 ## On the device
 
-IndexedDB database `chatwhisper-{uid}`: `drafts` (conversationId, text, updatedAt) and `outbox` (id, conversationId, type, text, replyTo, attachment, createdAt, status). Firestore keeps its own cache separately. `localStorage` holds the theme and which account owns the cache.
+IndexedDB database `chatwhisper-{uid}`: `drafts` (conversationId, text, updatedAt) and `outbox` (id, conversationId, type, text, replyTo, attachment, createdAt, status). Firestore keeps its own cache separately. `localStorage` holds the theme, appearance choices and which account owns the cache.

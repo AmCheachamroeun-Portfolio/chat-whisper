@@ -2,7 +2,7 @@ import 'server-only';
 import { directConversationId } from '@/lib/constants';
 import { ApiError, forbidden, notFound } from '../errors';
 import { adminDb, adminRtdb } from '../firebase-admin';
-import { mirrorUpdates, syncMembership } from '../mirror';
+import { drainMirrorRepairs, sameMembers, syncMembership } from '../mirror';
 import { blockRef, conversationRef, newConversation, newMember, profileRef } from './shared';
 
 /** The deterministic ID makes a second conversation between two people impossible. */
@@ -24,21 +24,34 @@ export async function openDirectConversation(uid: string, peerId: string) {
     for (const id of members) tx.create(ref.collection('members').doc(id), newMember(id, 'member'));
   });
   await syncMembership(cid, [], members);
+  await drainMirrorRepairs();
   return { conversationId: cid };
 }
 
-/** Rebuilds the Realtime Database mirror for the caller's conversations and blocks. */
+/**
+ * Brings the Realtime Database mirror for the caller back in line with Firestore,
+ * granting what is missing and revoking anything left over. Conversations that
+ * already match are not rewritten.
+ */
 export async function repairMirror(uid: string) {
-  const [conversations, blocks] = await Promise.all([
+  const [conversations, blocks, mirroredBlocks] = await Promise.all([
     adminDb().collection('conversations').where('memberIds', 'array-contains', uid)
       .orderBy('lastActivityAt', 'desc').limit(100).get(),
     adminDb().collection('users').doc(uid).collection('blockedUsers').limit(200).get(),
+    adminRtdb().ref(`blocks/${uid}`).get(),
   ]);
-  const updates: Record<string, true | null> = {};
-  for (const c of conversations.docs) {
+
+  const blocked = new Set(blocks.docs.map((b) => b.id));
+  const blockUpdates: Record<string, true | null> = {};
+  const mirrored = new Set(Object.keys(mirroredBlocks.val() ?? {}));
+  for (const id of mirrored) if (!blocked.has(id)) blockUpdates[`blocks/${uid}/${id}`] = null;
+  for (const id of blocked) if (!mirrored.has(id)) blockUpdates[`blocks/${uid}/${id}`] = true;
+  if (Object.keys(blockUpdates).length) await adminRtdb().ref().update(blockUpdates);
+
+  await Promise.all(conversations.docs.map(async (c) => {
     const ids: string[] = c.data().memberIds;
-    Object.assign(updates, mirrorUpdates(c.id, ids, ids));
-  }
-  for (const b of blocks.docs) updates[`blocks/${uid}/${b.id}`] = true;
-  if (Object.keys(updates).length) await adminRtdb().ref().update(updates);
+    const have = Object.keys((await adminRtdb().ref(`members/${c.id}`).get()).val() ?? {});
+    if (!sameMembers(have, ids)) await syncMembership(c.id, have, ids);
+  }));
+  await drainMirrorRepairs();
 }

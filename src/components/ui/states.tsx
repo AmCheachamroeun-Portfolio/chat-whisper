@@ -11,7 +11,11 @@ export function EmptyState({ icon: Icon, title, children, action, className }: {
 }) {
   return (
     <div className={cn('flex flex-col items-center justify-center px-8 py-12 text-center', className)}>
-      {Icon && <Icon className="mb-4 size-7 text-faint" strokeWidth={1.5} aria-hidden="true" />}
+      {Icon && (
+        <span className="mb-4 flex size-14 items-center justify-center rounded-[34%] bg-accent-soft text-accent-text">
+          <Icon className="size-6" strokeWidth={1.6} aria-hidden="true" />
+        </span>
+      )}
       <p className="font-semibold">{title}</p>
       {children && <div className="mt-1.5 max-w-sm text-[14px] text-faint">{children}</div>}
       {action && <div className="mt-5">{action}</div>}
@@ -38,9 +42,9 @@ export function RowSkeletons({ count = 6 }: { count?: number }) {
 export function PageHeader({ title, children, leading }: { title: string; children?: ReactNode; leading?: ReactNode }) {
   return (
     <header className="pt-safe shrink-0 border-b border-line">
-      <div className="flex h-15 items-center gap-2 px-4">
+      <div className="flex h-16 items-center gap-2 px-4">
         {leading}
-        <h1 className="min-w-0 flex-1 truncate text-[19px] font-semibold">{title}</h1>
+        <h1 className="min-w-0 flex-1 truncate text-[20px] font-semibold">{title}</h1>
         {children}
       </div>
     </header>

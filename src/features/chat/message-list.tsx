@@ -5,10 +5,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Avatar } from '@/components/ui/avatar';
 import { ContextMenu, type Anchor, type MenuItem } from '@/components/ui/menu';
 import { Spinner } from '@/components/ui/spinner';
-import { useUid } from '@/features/auth/session';
 import { canModerateMessage } from '@/features/groups/permissions';
 import { ImageViewer, MessageMedia } from '@/features/media/message-media';
-import { displayNameOf } from '@/features/profile/profiles';
+import { displayNameOf } from '@/features/profile/names';
 import { useLongPress } from '@/hooks/use-long-press';
 import { REACTIONS } from '@/lib/constants';
 import { toast, toastError } from '@/stores/toast';
@@ -17,13 +16,12 @@ import { cn } from '@/utils/cn';
 import { formatDayLabel } from '@/utils/format';
 import { MessageBubble } from './message-bubble';
 import { buildTimeline, deliveryOf, previewText } from './model';
-import { discard, retry } from './outbox';
-import { setReaction } from './repository';
 import { systemText } from './system-text';
 
 const NEAR_BOTTOM_PX = 96;
 
 export interface MessageListProps {
+  uid: string;
   conversation: Conversation;
   messages: Message[];
   members: Member[];
@@ -33,16 +31,23 @@ export interface MessageListProps {
   loadingOlder: boolean;
   jumpTo: { id: string; at: number } | null;
   scrollSignal: number;
+  /** Announces who is typing, shown as a small bubble at the end. */
+  typing?: boolean;
   onLoadOlder: () => void;
   onBottomChange: (atBottom: boolean) => void;
   onReply: (m: Message) => void;
   onEdit: (m: Message) => void;
   onDelete: (m: Message) => void;
-  onForward: (m: Message) => void;
+  onForward?: (m: Message) => void;
+  /** `emoji` null removes this person's reaction. */
+  onReact: (m: Message, emoji: string | null) => Promise<unknown>;
+  onRetry: (id: string) => void;
+  onDiscard: (id: string) => void;
 }
 
+/** Fills its parent; headers and the composer float over it, using the inset variables. */
 export function MessageList(p: MessageListProps) {
-  const uid = useUid();
+  const uid = p.uid;
   const group = p.conversation.type === 'group';
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -52,9 +57,13 @@ export function MessageList(p: MessageListProps) {
   const [fresh, setFresh] = useState(0);
   const [highlight, setHighlight] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ message: Message; anchor: Anchor } | null>(null);
-  const [viewer, setViewer] = useState<Attachment | null>(null);
+  const [viewer, setViewer] = useState<string | null>(null);
   const timeline = useMemo(() => buildTimeline(p.messages, p.unreadFrom), [p.messages, p.unreadFrom]);
   const byId = useMemo(() => new Map(p.messages.map((m) => [m.id, m])), [p.messages]);
+  const photos = useMemo(
+    () => p.messages.flatMap((m) => (m.type === 'image' && !m.deletedAt && m.attachment ? [m.attachment] : [])),
+    [p.messages],
+  );
   const myRole = p.members.find((m) => m.uid === uid)?.role ?? 'member';
   const { onBottomChange } = p;
 
@@ -83,7 +92,8 @@ export function MessageList(p: MessageListProps) {
     const before = previous.current;
     if (!before.lastId && last) {
       const marker = el.querySelector<HTMLElement>('[data-unread-marker]');
-      if (marker) el.scrollTop = marker.offsetTop - 60;
+      const covered = parseFloat(getComputedStyle(content.current!).paddingTop) || 0;
+      if (marker) el.scrollTop = marker.offsetTop - covered - 16;
       else el.scrollTop = el.scrollHeight;
       const bottom = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM_PX;
       atBottom.current = bottom;
@@ -102,13 +112,13 @@ export function MessageList(p: MessageListProps) {
     previous.current = { firstId: first?.id, lastId: last?.id, height: el.scrollHeight };
   }, [p.messages, byId, uid, toBottom, onBottomChange]);
 
-  // Images, reactions and the keyboard change heights; stay pinned if already at the end.
+  // Images, reactions, the composer and the keyboard change heights; stay pinned if already at the end.
   useEffect(() => {
     const observer = new ResizeObserver(() => {
       if (atBottom.current) toBottom();
       if (scroller.current) previous.current.height = scroller.current.scrollHeight;
     });
-    observer.observe(content.current!);
+    observer.observe(content.current!, { box: 'border-box' });
     observer.observe(scroller.current!);
     return () => observer.disconnect();
   }, [toBottom]);
@@ -131,7 +141,7 @@ export function MessageList(p: MessageListProps) {
   }, [p.jumpTo, jump]);
 
   const react = (m: Message, emoji: string) =>
-    setReaction(p.conversation.id, m.id, uid, m.reactions[uid] === emoji ? null : emoji)
+    p.onReact(m, m.reactions[uid] === emoji ? null : emoji)
       .catch(() => toastError(null, "Couldn't add that reaction."));
 
   const copy = (text: string) =>
@@ -140,18 +150,19 @@ export function MessageList(p: MessageListProps) {
   const itemsFor = (m: Message): MenuItem[] => {
     if (m.failed) {
       return [
-        { label: 'Retry', icon: RotateCcw, onSelect: () => void retry(m.id) },
+        { label: 'Retry', icon: RotateCcw, onSelect: () => p.onRetry(m.id) },
         ...(m.text ? [{ label: 'Copy text', icon: Copy, onSelect: () => void copy(m.text) }] : []),
-        { label: 'Discard', icon: Trash2, danger: true, onSelect: () => void discard(m.id) },
+        { label: 'Discard', icon: Trash2, danger: true, onSelect: () => p.onDiscard(m.id) },
       ];
     }
     const own = m.senderId === uid;
     const sent = !m.pending;
     const senderRole = p.members.find((x) => x.uid === m.senderId)?.role ?? null;
+    const forward = p.onForward;
     const items: Array<MenuItem | false> = [
       sent && !p.conversation.locked && { label: 'Reply', icon: Reply, onSelect: () => p.onReply(m) },
       !!m.text && { label: 'Copy text', icon: Copy, onSelect: () => void copy(m.text) },
-      sent && { label: 'Forward', icon: CornerUpRight, onSelect: () => p.onForward(m) },
+      sent && !!forward && { label: 'Forward', icon: CornerUpRight, onSelect: () => forward!(m) },
       sent && own && !p.conversation.locked && m.type !== 'voice' && { label: 'Edit', icon: Pencil, onSelect: () => p.onEdit(m) },
       sent && (own || (group && canModerateMessage(myRole, senderRole))) && { label: 'Delete', icon: Trash2, danger: true, onSelect: () => p.onDelete(m) },
     ];
@@ -162,28 +173,28 @@ export function MessageList(p: MessageListProps) {
     if (message.deletedAt === null) setMenu({ message, anchor: { x, y } });
   };
 
+  const divider = 'rounded-full bg-surface/85 px-3 py-1 text-[12px] font-medium shadow-bubble';
+
   return (
     <div className="relative min-h-0 flex-1">
       <div ref={scroller} onScroll={onScroll} className="scroll-area h-full [overflow-anchor:none]">
-        <div ref={content} role="log" aria-label="Messages" aria-live="polite" aria-relevant="additions" className="mx-auto flex min-h-full max-w-3xl flex-col justify-end px-3 pt-2 pb-3 md:px-5">
-          {p.hasMore && <div className="flex h-12 items-center justify-center text-faint">{p.loadingOlder ? <Spinner label="Loading earlier messages" /> : <button type="button" onClick={p.onLoadOlder} className="text-[13px] font-medium">Load earlier messages</button>}</div>}
+        <div ref={content} role="log" aria-label="Messages" aria-live="polite" aria-relevant="additions"
+          style={{ paddingTop: 'calc(var(--top-inset, 0px) + 4px)', paddingBottom: 'calc(var(--bottom-inset, 0px) + 6px)' }}
+          className="mx-auto flex min-h-full max-w-3xl flex-col justify-end px-3 md:px-5">
+          {p.hasMore && <div className="flex h-12 items-center justify-center text-faint">{p.loadingOlder ? <Spinner label="Loading earlier messages" /> : <button type="button" onClick={p.onLoadOlder} className={divider}>Load earlier messages</button>}</div>}
           {timeline.map((item) => {
             if (item.kind === 'day') {
-              return (
-                <div key={item.key} className="mt-5 mb-1 flex items-center gap-3 text-[12px] font-medium text-faint">
-                  <span className="h-px flex-1 bg-line" /><span>{formatDayLabel(item.at)}</span><span className="h-px flex-1 bg-line" />
-                </div>
-              );
+              return <p key={item.key} className={cn(divider, 'mx-auto mt-4 text-faint')}>{formatDayLabel(item.at)}</p>;
             }
             if (item.kind === 'unread') {
               return (
-                <div key={item.key} data-unread-marker role="separator" className="mt-4 flex items-center gap-3 text-[12px] font-semibold text-accent-text">
-                  <span className="h-px flex-1 bg-accent/40" /><span>New messages</span><span className="h-px flex-1 bg-accent/40" />
+                <div key={item.key} data-unread-marker role="separator" className="mt-4 flex items-center gap-3 text-accent-text">
+                  <span className="h-px flex-1 bg-accent/45" /><span className={divider}>New messages</span><span className="h-px flex-1 bg-accent/45" />
                 </div>
               );
             }
             if (item.kind === 'system') {
-              return <p key={item.key} id={`m-${item.message.id}`} className="mx-auto mt-3.5 max-w-[85%] text-center text-[12.5px] text-faint">{systemText(item.message, uid, p.profiles)}</p>;
+              return <p key={item.key} id={`m-${item.message.id}`} className="mx-auto mt-3 max-w-[85%] rounded-[12px] bg-surface/70 px-3 py-1 text-center text-[12.5px] text-faint">{systemText(item.message, uid, p.profiles)}</p>;
             }
             const m = item.message;
             return (
@@ -192,16 +203,25 @@ export function MessageList(p: MessageListProps) {
                 profiles={p.profiles} original={m.replyTo ? byId.get(m.replyTo.id) : undefined}
                 delivery={m.senderId === uid ? deliveryOf(m, p.members, uid) : undefined}
                 highlighted={highlight === m.id} canAct={!m.pending && !p.conversation.locked}
-                onMenu={openMenu} onReact={react} onJump={jump} onReply={p.onReply} onOpenImage={setViewer}
+                onMenu={openMenu} onReact={react} onJump={jump} onReply={p.onReply} onOpenImage={(a: Attachment) => setViewer(a.mediaId)}
+                onRetry={p.onRetry} onDiscard={p.onDiscard}
               />
             );
           })}
+          {p.typing && (
+            <div aria-hidden="true" className="animate-rise mt-3 flex">
+              <span className={cn('flex h-9 items-center gap-1 rounded-bubble bg-other px-3.5 shadow-bubble', group && 'ml-10')}>
+                {[0, 1, 2].map((i) => <span key={i} className="size-1.5 rounded-full bg-faint" style={{ animation: `typing 1.2s ${i * 0.16}s infinite` }} />)}
+              </span>
+            </div>
+          )}
         </div>
       </div>
 
       {away && (
         <button type="button" onClick={() => { toBottom(true); setFresh(0); }}
-          className="animate-rise absolute right-4 bottom-3 flex h-10 min-w-10 items-center justify-center gap-1.5 rounded-control border border-line bg-surface px-2.5 text-[13px] font-semibold shadow-float"
+          style={{ bottom: 'calc(var(--bottom-inset, 0px) + 8px)' }}
+          className="glass-strong animate-rise absolute right-4 z-10 flex h-10 min-w-10 items-center justify-center gap-1.5 rounded-full px-3 text-[13px] font-semibold"
           aria-label={fresh ? `${fresh} new messages, scroll to latest` : 'Scroll to latest messages'}>
           {fresh > 0 && <span className="text-accent-text">{fresh} new</span>}
           <ArrowDown className="size-4" />
@@ -216,7 +236,7 @@ export function MessageList(p: MessageListProps) {
               {REACTIONS.map((emoji) => (
                 <button key={emoji} type="button" role="menuitem" tabIndex={-1} aria-label={`React ${emoji}`}
                   onClick={() => { setMenu(null); void react(menu.message, emoji); }}
-                  className={cn('flex size-9 items-center justify-center rounded-control text-[19px] hover:bg-hover focus:bg-hover', menu.message.reactions[uid] === emoji && 'bg-accent-soft')}>
+                  className={cn('flex size-9 items-center justify-center rounded-full text-[19px] transition-transform hover:scale-110 hover:bg-hover focus:bg-hover', menu.message.reactions[uid] === emoji && 'bg-accent-soft')}>
                   {emoji}
                 </button>
               ))}
@@ -224,12 +244,12 @@ export function MessageList(p: MessageListProps) {
           ) : undefined}
         />
       )}
-      {viewer && <ImageViewer attachment={viewer} onClose={() => setViewer(null)} />}
+      {viewer && <ImageViewer items={photos} startId={viewer} onClose={() => setViewer(null)} />}
     </div>
   );
 }
 
-function Row({ message: m, first, last, group, uid, profiles, original, delivery, highlighted, canAct, onMenu, onReact, onJump, onReply, onOpenImage }: {
+function Row({ message: m, first, last, group, uid, profiles, original, delivery, highlighted, canAct, onMenu, onReact, onJump, onReply, onOpenImage, onRetry, onDiscard }: {
   message: Message; first: boolean; last: boolean; group: boolean; uid: string;
   profiles: Record<string, PublicProfile | null>;
   original: Message | undefined;
@@ -240,13 +260,15 @@ function Row({ message: m, first, last, group, uid, profiles, original, delivery
   onJump: (id: string) => void;
   onReply: (m: Message) => void;
   onOpenImage: (a: Attachment) => void;
+  onRetry: (id: string) => void;
+  onDiscard: (id: string) => void;
 }) {
   const own = m.senderId === uid;
   const sender = profiles[m.senderId];
   const longPress = useLongPress((x, y) => onMenu(m, x, y));
   const counts = Object.values(m.reactions).reduce<Record<string, number>>((all, e) => ({ ...all, [e]: (all[e] ?? 0) + 1 }), {});
   const below = (el: HTMLElement) => { const r = el.getBoundingClientRect(); onMenu(m, r.left, r.bottom + 4); };
-  const action = 'flex size-8 items-center justify-center rounded-control text-faint hover:bg-hover hover:text-ink';
+  const action = 'flex size-8 items-center justify-center rounded-full text-faint hover:bg-hover hover:text-ink';
 
   return (
     <MessageBubble
@@ -264,7 +286,7 @@ function Row({ message: m, first, last, group, uid, profiles, original, delivery
         style: { WebkitTouchCallout: 'none' },
       }}
       quote={m.replyTo && (
-        <button type="button" onClick={() => onJump(m.replyTo!.id)} className="mb-1.5 block w-full min-w-40 rounded-[7px] border-l-[3px] border-accent bg-canvas/60 px-2.5 py-1.5 text-left text-[13px]">
+        <button type="button" onClick={() => onJump(m.replyTo!.id)} className="mb-1.5 block w-full min-w-40 rounded-[10px] border-l-[3px] border-accent bg-canvas px-2.5 py-1.5 text-left text-[13px]">
           <span className="block font-semibold text-accent-text">{m.replyTo.senderId === uid ? 'You' : displayNameOf(profiles[m.replyTo.senderId])}</span>
           <span className="line-clamp-2 text-muted [overflow-wrap:anywhere]">
             {original ? (original.deletedAt ? 'Message deleted' : previewText(original.type, original.text, original.attachment?.name)) : m.replyTo.preview}
@@ -273,12 +295,12 @@ function Row({ message: m, first, last, group, uid, profiles, original, delivery
       )}
       media={m.attachment && <MessageMedia type={m.type} attachment={m.attachment} onOpenImage={onOpenImage} />}
       reactions={Object.keys(counts).length > 0 && (
-        <div className="mt-1 flex flex-wrap gap-1">
+        <div className={cn('relative z-[1] -mt-1 flex flex-wrap gap-1 px-2', own && 'justify-end')}>
           {Object.entries(counts).map(([emoji, count]) => (
             <button key={emoji} type="button" disabled={!canAct} aria-pressed={m.reactions[uid] === emoji}
               aria-label={`${emoji} ${count}`} title={Object.entries(m.reactions).filter(([, e]) => e === emoji).map(([id]) => (id === uid ? 'You' : displayNameOf(profiles[id]))).join(', ')}
               onClick={() => onReact(m, emoji)}
-              className={cn('flex h-7 items-center gap-1 rounded-[8px] border px-1.5 text-[13px] tabular-nums', m.reactions[uid] === emoji ? 'border-accent bg-accent-soft' : 'border-line bg-surface')}>
+              className={cn('flex h-7 items-center gap-1 rounded-full border bg-surface px-2 text-[13px] tabular-nums shadow-bubble', m.reactions[uid] === emoji ? 'border-accent-text' : 'border-line')}>
               <span>{emoji}</span>{count > 1 && <span className="text-[12px] text-muted">{count}</span>}
             </button>
           ))}
@@ -286,17 +308,17 @@ function Row({ message: m, first, last, group, uid, profiles, original, delivery
       )}
       actions={m.deletedAt === null && (
         // Revealed on hover or keyboard focus; touch users long-press the message.
-        <div className={cn('flex shrink-0 opacity-0 transition-opacity group-hover/message:opacity-100 focus-within:opacity-100 pointer-coarse:sr-only', own && 'flex-row-reverse')}>
+        <div className={cn('flex shrink-0 rounded-full bg-surface/90 p-0.5 opacity-0 shadow-bubble transition-opacity group-hover/message:opacity-100 focus-within:opacity-100 pointer-coarse:sr-only', own && 'flex-row-reverse')}>
           {canAct && <button type="button" aria-label="Reply" className={action} onClick={() => onReply(m)}><Reply className="size-4" /></button>}
           {canAct && <button type="button" aria-label="Add reaction" className={action} onClick={(e) => below(e.currentTarget)}><SmilePlus className="size-4" /></button>}
           <button type="button" aria-label="More actions" aria-haspopup="menu" className={action} onClick={(e) => below(e.currentTarget)}><MoreHorizontal className="size-4" /></button>
         </div>
       )}
       footer={m.failed && (
-        <p role="alert" className="mt-1 flex items-center gap-2 text-[12.5px] text-danger">
+        <p role="alert" className="mt-1.5 flex items-center gap-2.5 rounded-full bg-surface/90 px-3 py-1 text-[12.5px] text-danger shadow-bubble">
           Not sent.
-          <button type="button" className="font-semibold underline underline-offset-2" onClick={() => void retry(m.id)}>Retry</button>
-          <button type="button" className="text-faint" onClick={() => void discard(m.id)}>Discard</button>
+          <button type="button" className="font-semibold underline underline-offset-2" onClick={() => onRetry(m.id)}>Retry</button>
+          <button type="button" className="text-faint" onClick={() => onDiscard(m.id)}>Discard</button>
         </p>
       )}
     />

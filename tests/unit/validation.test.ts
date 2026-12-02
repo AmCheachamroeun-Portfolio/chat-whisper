@@ -87,6 +87,17 @@ describe('redirects and auth errors', () => {
     }
   });
 
+  it('rejects paths a browser would read as another site', () => {
+    // Browsers drop tabs and newlines inside a URL, turning these into "//evil.test".
+    for (const bad of ['/\t/evil.test', '/\n/evil.test', '/\r/evil.test', '/ok\\..\\x', '/..//evil.test', 'chats']) {
+      expect(safeNextPath(bad)).toBe('/chats');
+    }
+  });
+
+  it('keeps the query and hash of a same-site path', () => {
+    expect(safeNextPath('/chats/abc?find=1#last')).toBe('/chats/abc?find=1#last');
+  });
+
   it('does not reveal which part of a sign-in was wrong, or leak raw errors', () => {
     expect(authErrorMessage({ code: 'auth/user-not-found' })).toBe(authErrorMessage({ code: 'auth/invalid-credential' }));
     expect(authErrorMessage(new Error('secret internal detail'))).toBe('Something went wrong. Try again.');

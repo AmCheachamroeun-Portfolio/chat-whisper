@@ -1,6 +1,6 @@
 /** All Firestore reads and writes for conversations and messages. */
 import {
-  collection, deleteField, doc, getDocFromServer, increment, serverTimestamp,
+  collection, deleteField, doc, getDocFromServer, getDocsFromCache, increment, serverTimestamp,
   setDoc, Timestamp, updateDoc, writeBatch, type DocumentSnapshot,
 } from 'firebase/firestore';
 import { firebase } from '@/lib/firebase/client';
@@ -35,6 +35,9 @@ export function toMessage(snapshot: DocumentSnapshot): Message {
     reactions: d.reactions ?? {}, system: d.system ?? null, pending: snapshot.metadata.hasPendingWrites,
   };
 }
+
+/** Messages this device already holds. Never reads from the server. */
+export const cachedMessages = (cid: string) => getDocsFromCache(messagesCol(cid)).then((s) => s.docs.map(toMessage));
 
 export function toMember(snapshot: DocumentSnapshot): Member {
   const d = snapshot.data({ serverTimestamps: 'estimate' })!;
@@ -76,19 +79,47 @@ export async function messageExists(cid: string, mid: string): Promise<boolean> 
   }
 }
 
-export function editMessage(conversation: Conversation, message: Message, text: string) {
-  const batch = writeBatch(firebase().db);
-  batch.update(doc(messagesCol(conversation.id), message.id), { text, editedAt: serverTimestamp() });
-  if (conversation.lastMessage?.id === message.id) {
+/** True only when the server confirms the message exists and has been deleted. */
+export async function messageWasDeleted(cid: string, mid: string): Promise<boolean> {
+  try {
+    return !!(await getDocFromServer(doc(messagesCol(cid), mid))).data()?.deletedAt;
+  } catch {
+    return false;
+  }
+}
+
+type WriteListener = (cid: string, mid: string) => void;
+const writeListeners = new Set<WriteListener>();
+
+/** Lets an open chat re-read a message it changed that no live listener covers. */
+export function onMessageWritten(listener: WriteListener) {
+  writeListeners.add(listener);
+  return () => void writeListeners.delete(listener);
+}
+
+const written = (cid: string, mid: string) => writeListeners.forEach((listener) => listener(cid, mid));
+
+export async function editMessage(conversation: Conversation, message: Message, text: string) {
+  const target = doc(messagesCol(conversation.id), message.id);
+  const change = { text, editedAt: serverTimestamp() };
+  if (conversation.lastMessage?.id !== message.id) {
+    await updateDoc(target, change);
+  } else {
+    const batch = writeBatch(firebase().db);
+    batch.update(target, change);
     batch.update(conversationDoc(conversation.id), {
       lastMessage: { ...conversation.lastMessage, text: previewText(message.type, text, message.attachment?.name) },
     });
+    // If a newer message arrived meanwhile the preview no longer applies; the edit still does.
+    await batch.commit().catch(() => updateDoc(target, change));
   }
-  return batch.commit();
+  written(conversation.id, message.id);
 }
 
-export const setReaction = (cid: string, mid: string, uid: string, emoji: string | null) =>
-  updateDoc(doc(messagesCol(cid), mid), { [`reactions.${uid}`]: emoji ?? deleteField() });
+export async function setReaction(cid: string, mid: string, uid: string, emoji: string | null) {
+  await updateDoc(doc(messagesCol(cid), mid), { [`reactions.${uid}`]: emoji ?? deleteField() });
+  written(cid, mid);
+}
 
 export const markRead = (cid: string, uid: string, readCount: number) =>
   updateDoc(doc(membersCol(cid), uid), { readCount, lastReadAt: serverTimestamp() });

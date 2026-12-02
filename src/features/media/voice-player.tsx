@@ -45,9 +45,9 @@ export function VoicePlayer({ seed, duration, resolveSrc }: {
   };
 
   return (
-    <div className="w-60 max-w-full">
+    <div className="w-64 max-w-full">
       <div className="flex items-center gap-2.5 py-0.5">
-        <button type="button" onClick={toggle} aria-label={playing ? 'Pause voice message' : 'Play voice message'} className="flex size-10 shrink-0 items-center justify-center rounded-[34%] bg-accent text-accent-ink">
+        <button type="button" onClick={toggle} aria-label={playing ? 'Pause voice message' : 'Play voice message'} className="flex size-10 shrink-0 items-center justify-center rounded-full bg-accent text-accent-ink transition-transform active:scale-95">
           {busy ? <Spinner /> : playing ? <Pause className="size-4 fill-current" /> : <Play className="ml-0.5 size-4 fill-current" />}
         </button>
         <div className="relative h-8 min-w-0 flex-1">
