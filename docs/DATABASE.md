@@ -6,15 +6,17 @@ Types: `src/types/models.ts`. Rules: `firestore.rules`, `database.rules.json`. "
 
 | Path | Fields | Read | Write |
 | --- | --- | --- | --- |
-| `users/{uid}` | email, preferences, createdAt | Self | Self may change only `preferences`; server creates |
+| `users/{uid}` | email, preferences (showOnline, showLastSeen, readReceipts, alerts, appearance), createdAt | Self | Self may change only `preferences`; server creates |
 | `users/{uid}/conversationStates/{cid}` | pinned, muted, archived, markedUnread | Self | Self |
+| `users/{uid}/readStates/{cid}` | readCount, lastReadAt | Self only | Self, only for conversations they belong to, never beyond the message count |
 | `users/{uid}/contacts/{id}` | addedAt | Self | Self (create, delete) |
 | `users/{uid}/blockedUsers/{id}` | createdAt | Self | Server |
 | `users/{uid}/notifications/{id}` | type, conversationId, conversationName, actorId, read, createdAt | Self | Server creates; self marks read or deletes |
-| `publicProfiles/{uid}` | username, displayName, bio, avatarUrl, avatarMediaId, createdAt | Verified users (queries capped at 20) | Server |
+| `publicProfiles/{uid}` | username, displayName, bio, avatarUrl, avatarMediaId, discoverable, createdAt | Verified users. Opening a known profile is allowed; searches are capped at 20 and return only profiles with `discoverable` true | Server |
 | `usernames/{name}` | uid | Server | Server |
-| `conversations/{cid}` | type, memberIds, participants, createdBy, name, description, avatarUrl, avatarMediaId, locked, messageCount, lastMessage, lastActivityAt, createdAt | Members | Server; members update the summary together with a message |
-| `conversations/{cid}/members/{uid}` | uid, role, joinedAt, readCount, lastReadAt, lastSentAt | Conversation members; own records anywhere | Server; self updates read position and send time |
+| `conversations/{cid}` | type (`direct`, `group` or `saved`), memberIds, participants, createdBy, name, description, avatarUrl, avatarMediaId, locked, pins, messageCount, lastMessage, lastActivityAt, createdAt | Members | Server; members update the summary together with a message. `pins` is server-only |
+| `conversations/{cid}/members/{uid}` | uid, role, joinedAt, lastSentAt | Conversation members | Server; self updates only the send time. Old `readCount` and `lastReadAt` fields may be removed by their owner but not written |
+| `conversations/{cid}/receipts/{uid}` | lastReadAt | Conversation members | Only that member, and only while their `readReceipts` preference is not false (the rule checks it) |
 | `conversations/{cid}/messages/{mid}` | senderId, type, text, createdAt, editedAt, deletedAt, replyTo, forwarded, attachment, reactions, system | Members | Create, edit and react by rules; delete, forward and system messages by server |
 | `media/{id}` | ownerId, purpose, kind, conversationId, publicId, resourceType, deliveryType, name, mime, bytes, format, width, height, url, status, createdAt | Server | Server |
 | `rateLimits/{uid_action}` | windowStart, count, expiresAt | Server | Server |
@@ -24,7 +26,9 @@ Notification types: `group_added`, `group_removed`, `role_changed`, `ownership`.
 
 ### Design choices
 
-- **Direct conversation ID** is `d_{smallerUid}_{largerUid}`, so two people cannot have two direct chats.
+- **Direct conversation ID** is `d_{smallerUid}_{largerUid}`, so two people cannot have two direct chats. **Saved Messages** is `s_{uid}`, one per person, created the first time it is opened, and its only member is that person.
+- **Pins** store only a message ID, who pinned it and when (at most five). The text shown comes from the real message, so a pin cannot say something the message does not.
+- **Read positions are private.** Each person's count lives under their own account where nobody else can read it. What others see is a separate receipt (one time per person), which is only written while read receipts are on.
 - **Usernames** are unique because each is its own document, claimed in a transaction.
 - **No unbounded lists.** `memberIds` is capped at 50; reactions hold at most one entry per member; messages are separate documents.
 - **Timestamps** come from the server.
@@ -36,9 +40,11 @@ Notification types: `group_added`, `group_removed`, `role_changed`, `ownership`.
 | --- | --- |
 | My conversations: `memberIds` contains me, newest first, 40 per page | Composite `memberIds` + `lastActivityAt` |
 | Shared photos or files: `type` equals, newest first, 24 | Composite `type` + `createdAt` |
-| My read positions: all `members` where `uid` is me, up to 500 | Collection-group index on `members.uid` |
+| My read positions: `users/{me}/readStates`, up to 500 | Automatic |
+| Receipts in the open chat: `conversations/{cid}/receipts` (one per member, at most 50) | Automatic |
+| Pinned messages in the open chat: message IDs `in` the pin list (at most 5) | Automatic |
 | Messages newest first, 30 per page | Automatic |
-| Username prefix search, up to 20 | Automatic |
+| Username prefix search, up to 20: `discoverable` equals true, ordered by username | Composite `discoverable` + `username` |
 | Notifications newest first, 30 | Automatic |
 | Media records sharing a file (before deleting it) | Automatic |
 | Replies quoting a deleted message (`replyTo.id`) | Automatic |

@@ -32,7 +32,7 @@ export function useDemoActions(setChats: Dispatch<SetStateAction<DemoChat[]>>, o
   const read = useCallback((id: string) => {
     setChats((all) => updateChat(all, id, (c) => ({
       ...c, unread: 0, state: { ...c.state, markedUnread: false },
-      members: c.members.map((m) => (m.uid === DEMO_UID ? { ...m, lastReadAt: Date.now() } : m)),
+      reads: c.reads.map((r) => (r.uid === DEMO_UID ? { ...r, lastReadAt: Date.now() } : r)),
     })));
   }, [setChats]);
 
@@ -56,7 +56,7 @@ export function useDemoActions(setChats: Dispatch<SetStateAction<DemoChat[]>>, o
     const id = `local-${n}`;
     setChats((all) => appendMessage(all, cid, demoMessage(id, DEMO_UID, message.text, Date.now(), { ...message, pending: true })));
     later(450, () => setChats((all) => changeMessage(all, cid, id, (m) => ({ ...m, pending: false }))));
-    later(1100, () => setChats((all) => updateChat(all, cid, (c) => ({ ...c, members: c.members.map((m) => (m.uid === DEMO_UID ? m : { ...m, lastReadAt: Date.now() })) }))));
+    later(1100, () => setChats((all) => updateChat(all, cid, (c) => ({ ...c, reads: c.reads.map((r) => (r.uid === DEMO_UID ? r : { ...r, lastReadAt: Date.now() })) }))));
     const others = chat.members.filter((m) => m.uid !== DEMO_UID);
     const replier = others[n % others.length]!.uid;
     later(1500, () => setTypingIn(cid));

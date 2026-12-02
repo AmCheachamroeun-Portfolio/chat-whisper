@@ -13,8 +13,10 @@ import { localStore, stopOutbox, useOutbox } from '@/features/chat/outbox';
 import { useBlocked, usePersonActions } from '@/features/contacts/hooks';
 import { PersonRow } from '@/features/contacts/person-row';
 import { notificationPermission } from '@/features/notifications/watcher';
-import { displayNameOf, useProfiles } from '@/features/profile/profiles';
+import { displayNameOf, loadProfile, useProfiles } from '@/features/profile/profiles';
 import { openShortcutHelp } from '@/features/shortcuts/store';
+import { api } from '@/services/api';
+import { toastError } from '@/stores/toast';
 import type { Preferences } from '@/types/models';
 import { formatBytes } from '@/utils/format';
 import { AppearanceControls } from './appearance-controls';
@@ -27,6 +29,22 @@ function Toggle({ name, label, description }: { name: keyof Preferences; label: 
   return <Switch label={label} description={description} checked={value} disabled={!ready} onChange={(v) => savePreference(name, v)} />;
 }
 
+function DiscoverableToggle() {
+  const profile = useSession((s) => s.profile);
+  const [saving, setSaving] = useState(false);
+  const on = profile?.discoverable !== false;
+  return (
+    <Switch label="Appear in search" description="Lets signed-in people find you by username when adding contacts."
+      checked={on} disabled={!profile || saving}
+      onChange={async (next) => {
+        setSaving(true);
+        try { await api('/api/profile', { method: 'PATCH', body: { discoverable: next } }); void loadProfile(profile!.uid, true); }
+        catch (e) { toastError(e); }
+        finally { setSaving(false); }
+      }} />
+  );
+}
+
 export function PrivacySettings() {
   return (
     <SettingsPage title="Privacy">
@@ -36,8 +54,16 @@ export function PrivacySettings() {
           <Toggle name="showLastSeen" label="Show my last seen time" description="Turning this off also removes the saved time." />
         </div>
       </Group>
-      <Group title="What others can see">
-        <p className="py-4 text-[14px] text-muted">Signed-in people can find your username, display name, photo and about text. Your email is never shown. Read receipts are shared inside conversations.</p>
+      <Group title="Conversations">
+        <div className="divide-y divide-line">
+          <Toggle name="readReceipts" label="Read receipts" description="Share when you’ve read messages, and see when others have read yours. Turn it off and neither works." />
+        </div>
+      </Group>
+      <Group title="Profile">
+        <div className="divide-y divide-line">
+          <DiscoverableToggle />
+        </div>
+        <p className="pb-4 text-[14px] text-muted">People who already share a conversation with you can still see your name, photo and about text. Your email is never shown.</p>
       </Group>
       <p className="text-[14px]"><Link href="/settings/blocked" className="font-medium text-accent-text">Manage blocked people</Link></p>
       <p className="text-[13px] text-faint">Messages are protected in transit and access is restricted to conversation members. ChatWhisper does not use end-to-end encryption.</p>

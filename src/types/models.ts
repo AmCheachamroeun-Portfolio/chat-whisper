@@ -1,5 +1,5 @@
 /** Client-side domain models. Firestore Timestamps are converted to epoch milliseconds. */
-export type ConversationType = 'direct' | 'group';
+export type ConversationType = 'direct' | 'group' | 'saved';
 export type GroupRole = 'owner' | 'admin' | 'member';
 export type UserMessageType = 'text' | 'image' | 'file' | 'voice';
 export type MessageType = UserMessageType | 'system';
@@ -10,11 +10,15 @@ export interface PublicProfile {
   displayName: string;
   bio: string;
   avatarUrl: string | null;
+  /** Whether people can find you by searching usernames. Missing on older profiles until they are updated. */
+  discoverable?: boolean;
 }
 
 export interface Preferences {
   showOnline: boolean;
   showLastSeen: boolean;
+  /** Shares when you have read messages, and shows when others have. */
+  readReceipts: boolean;
   inAppAlerts: boolean;
   browserNotifications: boolean;
   messagePreviews: boolean;
@@ -37,6 +41,8 @@ export interface Conversation {
   participants: string[];
   /** Direct conversations only: sending is disabled because one side blocked or left. */
   locked: boolean;
+  /** Up to MAX_PINS message references, newest pin first. The messages themselves are read separately. */
+  pins: PinRef[];
   name: string;
   description: string;
   avatarUrl: string | null;
@@ -47,11 +53,27 @@ export interface Conversation {
   hasPendingWrites: boolean;
 }
 
+export interface PinRef {
+  messageId: string;
+  pinnedBy: string;
+  pinnedAt: number;
+}
+
 export interface Member {
   uid: string;
   role: GroupRole;
   joinedAt: number;
+}
+
+/** This person's own position in a conversation. Private: only they can read it. */
+export interface ReadState {
   readCount: number;
+  lastReadAt: number;
+}
+
+/** When someone last read a conversation. Exists only if they share read receipts. */
+export interface Receipt {
+  uid: string;
   lastReadAt: number;
 }
 

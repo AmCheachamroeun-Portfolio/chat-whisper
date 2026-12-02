@@ -156,3 +156,52 @@ test('group roles and screens on a phone', async ({ browser }) => {
   await owner.context.close();
   await guest.context.close();
 });
+
+test('pins, Saved Messages and privacy choices', async ({ browser }) => {
+  test.setTimeout(150_000);
+  const alice = await newPerson(browser, 'Pia');
+  const bob = await newPerson(browser, 'Quin');
+
+  await alice.page.goto('/chats/new');
+  await alice.page.getByRole('searchbox', { name: 'Search people by username' }).fill(bob.username);
+  await alice.page.getByRole('button', { name: 'Message', exact: true }).click();
+  await expect(alice.page).toHaveURL(/\/chats\/d_/);
+  await send(alice.page, 'Meet at the north gate');
+
+  await test.step('either person can pin a message, and the other sees it', async () => {
+    await act(alice.page, 'Meet at the north gate', 'Pin');
+    await expect(alice.page.getByRole('button', { name: /Pinned message: Meet at the north gate/ })).toBeVisible();
+    await bob.page.goto('/chats');
+    await bob.page.getByRole('link', { name: /Pia/ }).click();
+    await expect(bob.page.getByRole('button', { name: /Pinned message: Meet at the north gate/ })).toBeVisible();
+    await act(bob.page, 'Meet at the north gate', 'Unpin');
+    await expect(alice.page.getByRole('button', { name: /Pinned message/ })).toHaveCount(0);
+  });
+
+  await test.step('Saved Messages is private and keeps what is forwarded to it', async () => {
+    await alice.page.goto('/chats');
+    await alice.page.getByRole('link', { name: /Saved Messages/ }).click();
+    await expect(alice.page).toHaveURL(/\/chats\/s_/);
+    await send(alice.page, 'Remember the spare key');
+    await expect(log(alice.page).getByText('Remember the spare key', { exact: true })).toBeVisible();
+    // Nobody else can open it, even with the address.
+    await bob.page.goto(alice.page.url());
+    await expect(log(bob.page).getByText('Remember the spare key')).toHaveCount(0);
+  });
+
+  await test.step('turning read receipts off stops them in both directions', async () => {
+    await bob.page.goto('/settings/privacy');
+    await bob.page.getByRole('switch', { name: 'Read receipts' }).click();
+    await expect(bob.page.getByRole('switch', { name: 'Read receipts' })).not.toBeChecked();
+    await alice.page.goto('/chats');
+    await alice.page.getByRole('link', { name: /Quin/ }).click();
+    await send(alice.page, 'Second message');
+    await bob.page.goto(alice.page.url());
+    await expect(log(bob.page).getByText('Second message', { exact: true })).toBeVisible();
+    // Only the first message, read while receipts were on, shows as read.
+    await expect(log(alice.page).getByLabel('Read', { exact: true })).toHaveCount(1);
+  });
+
+  await alice.context.close();
+  await bob.context.close();
+});

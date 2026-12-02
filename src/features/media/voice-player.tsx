@@ -15,8 +15,10 @@ export const barsFor = (seed: string, count = 32) => {
   });
 };
 
-export function VoicePlayer({ seed, duration, resolveSrc }: {
+export function VoicePlayer({ seed, duration, mime, resolveSrc }: {
   seed: string;
+  /** Used to tell people early when this browser cannot play the recording's format. */
+  mime?: string;
   duration: number;
   resolveSrc: () => Promise<string>;
 }) {
@@ -25,20 +27,21 @@ export function VoicePlayer({ seed, duration, resolveSrc }: {
   const [playing, setPlaying] = useState(false);
   const [busy, setBusy] = useState(false);
   const [time, setTime] = useState(0);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<'failed' | 'format' | null>(null);
   const progress = duration ? Math.min(1, time / duration) : 0;
 
   const toggle = async () => {
     const el = audio.current!;
     if (playing) return el.pause();
-    setError(false);
+    setError(null);
+    if (mime && !el.canPlayType(mime)) return setError('format');
     setBusy(true);
     try {
       const url = await resolveSrc();
       if (url !== src) { el.src = url; setSrc(url); }
       await el.play();
     } catch {
-      setError(true);
+      setError('failed');
     } finally {
       setBusy(false);
     }
@@ -65,13 +68,13 @@ export function VoicePlayer({ seed, duration, resolveSrc }: {
         </div>
         <span className="w-9 shrink-0 text-right text-[12px] text-muted tabular-nums">{formatDuration(playing || time ? time : duration)}</span>
       </div>
-      {error && <p role="alert" className="text-[12px] text-danger">This recording couldn’t be played.</p>}
+      {error && <p role="alert" className="text-[12px] text-danger">{error === 'format' ? 'This browser can’t play this kind of recording. Try another browser.' : 'This recording couldn’t be played.'}</p>}
       <audio
         ref={audio} preload="none"
         onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
         onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
         onEnded={() => { setPlaying(false); setTime(0); }}
-        onError={() => { if (src) { setError(true); setSrc(undefined); } }}
+        onError={() => { if (src) { setError('failed'); setSrc(undefined); } }}
       />
     </div>
   );

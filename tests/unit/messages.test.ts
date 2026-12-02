@@ -3,7 +3,7 @@ import {
   applyLiveWindow, buildTimeline, deliveryOf, filterConversations, firstUnreadId, mergeMessages,
   previewText, unreadCount, type ListEntry,
 } from '@/features/chat/model';
-import { conversation, member, message, minutes, NOON } from './factories';
+import { conversation, message, minutes, NOON, receipt } from './factories';
 
 describe('mergeMessages', () => {
   it('keeps one copy per client ID when the optimistic and server versions meet', () => {
@@ -108,20 +108,29 @@ describe('unread state', () => {
 
 describe('read receipts', () => {
   const sent = message('m', { createdAt: 100 });
-  const members = [member('alice'), member('bob', { lastReadAt: 100 }), member('cara', { lastReadAt: 50 })];
+  const ids = ['alice', 'bob', 'cara'];
+  const shared = [receipt('bob', 100), receipt('cara', 50)];
 
   it('reports sending and failure from local state', () => {
-    expect(deliveryOf({ ...sent, pending: true }, members, 'alice').state).toBe('sending');
-    expect(deliveryOf({ ...sent, pending: true, failed: true }, members, 'alice').state).toBe('failed');
+    expect(deliveryOf({ ...sent, pending: true }, shared, ids, 'alice').state).toBe('sending');
+    expect(deliveryOf({ ...sent, pending: true, failed: true }, shared, ids, 'alice').state).toBe('failed');
   });
 
   it('is read only once every other member has passed the message', () => {
-    expect(deliveryOf(sent, members, 'alice')).toEqual({ state: 'sent', readBy: ['bob'] });
-    expect(deliveryOf(sent, members.slice(0, 2), 'alice').state).toBe('read');
+    expect(deliveryOf(sent, shared, ids, 'alice')).toEqual({ state: 'sent', readBy: ['bob'] });
+    expect(deliveryOf(sent, shared.slice(0, 1), ['alice', 'bob'], 'alice').state).toBe('read');
   });
 
   it('is never "read" when nobody else is there', () => {
-    expect(deliveryOf(sent, [member('alice')], 'alice').state).toBe('sent');
+    expect(deliveryOf(sent, [], ['alice'], 'alice').state).toBe('sent');
+  });
+
+  it('treats someone who shares no receipt as not having read it', () => {
+    expect(deliveryOf(sent, [], ['alice', 'bob'], 'alice')).toEqual({ state: 'sent', readBy: [] });
+  });
+
+  it('shows nothing as read to someone who shares no receipts themselves', () => {
+    expect(deliveryOf(sent, shared.slice(0, 1), ['alice', 'bob'], 'alice', false)).toEqual({ state: 'sent', readBy: [] });
   });
 });
 

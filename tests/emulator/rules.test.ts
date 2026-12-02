@@ -3,11 +3,11 @@
  */
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
 import {
-  collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, increment, limit, orderBy, query,
+  collection, collectionGroup, deleteDoc, deleteField, doc, getDoc, getDocs, increment, limit, orderBy, query,
   serverTimestamp, setDoc, Timestamp, updateDoc, where, writeBatch, type Firestore,
 } from 'firebase/firestore';
 import { readFileSync } from 'node:fs';
-import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 let env: RulesTestEnvironment;
 const CID = 'c1';
@@ -30,8 +30,8 @@ beforeEach(async () => {
   await env.clearDatabase();
   await env.withSecurityRulesDisabled(async (context) => {
     const db = context.firestore() as unknown as Firestore;
-    for (const uid of ['alice', 'bob', 'mallory']) {
-      await setDoc(doc(db, 'publicProfiles', uid), { username: uid, displayName: uid });
+    for (const uid of ['alice', 'bob', 'mallory', 'hidden']) {
+      await setDoc(doc(db, 'publicProfiles', uid), { username: uid, displayName: uid, discoverable: uid !== 'hidden' });
       await setDoc(doc(db, 'users', uid), { email: `${uid}@example.com`, preferences: {} });
     }
     await setDoc(doc(db, 'conversations', CID), {
@@ -40,7 +40,7 @@ beforeEach(async () => {
       lastMessage: { id: 'seed', senderId: 'bob', type: 'text', text: 'hello' },
     });
     for (const [uid, role] of [['alice', 'owner'], ['bob', 'member']] as const) {
-      await setDoc(doc(db, 'conversations', CID, 'members', uid), { uid, role, readCount: 0, joinedAt: zero, lastReadAt: zero, lastSentAt: zero });
+      await setDoc(doc(db, 'conversations', CID, 'members', uid), { uid, role, joinedAt: zero, lastSentAt: zero });
     }
     await setDoc(doc(db, 'conversations', CID, 'messages', 'seed'), message('bob', { createdAt: Timestamp.now() }));
   });
@@ -62,7 +62,7 @@ function send(db: Firestore, uid: string, id: string, extra: Record<string, unkn
     lastMessage: { id, senderId: data.senderId, type: data.type, text: 'hello' },
     lastActivityAt: serverTimestamp(), messageCount: increment(1),
   });
-  batch.update(doc(db, 'conversations', CID, 'members', uid), { lastSentAt: serverTimestamp(), lastReadAt: serverTimestamp() });
+  batch.update(doc(db, 'conversations', CID, 'members', uid), { lastSentAt: serverTimestamp() });
   return batch.commit();
 }
 
@@ -96,10 +96,15 @@ describe('conversation access', () => {
     await assertFails(getDocs(collection(db, 'conversations')));
   });
 
-  it('lets a user query only their own read positions', async () => {
+  it('no longer lets anyone sweep every membership record', async () => {
     const db = as('alice');
-    await assertSucceeds(getDocs(query(collectionGroup(db, 'members'), where('uid', '==', 'alice'))));
-    await assertFails(getDocs(query(collectionGroup(db, 'members'), where('uid', '==', 'bob'))));
+    await assertFails(getDocs(query(collectionGroup(db, 'members'), where('uid', '==', 'alice'))));
+  });
+
+  it('does not let a member write pins or any other conversation detail', async () => {
+    const db = as('alice');
+    await assertFails(updateDoc(doc(db, 'conversations', CID), { pins: [{ messageId: 'seed', pinnedBy: 'alice', pinnedAt: Timestamp.now() }] }));
+    await assertFails(setDoc(doc(db, 'conversations', 's_alice'), { type: 'saved', memberIds: ['alice'], pins: [] }));
   });
 
   it('blocks client changes to membership and group details', async () => {
@@ -183,15 +188,76 @@ describe('changing messages', () => {
 describe('membership records', () => {
   const memberRef = (uid: string, target = uid) => doc(as(uid), 'conversations', CID, 'members', target);
 
-  it('lets members advance only their own read position', async () => {
-    await assertSucceeds(updateDoc(memberRef('bob'), { readCount: 1, lastReadAt: serverTimestamp() }));
-    await assertFails(updateDoc(memberRef('bob'), { readCount: 99, lastReadAt: serverTimestamp() }));
-    await assertFails(updateDoc(memberRef('bob', 'alice'), { readCount: 1, lastReadAt: serverTimestamp() }));
+  it('lets a member change nothing but their own send time', async () => {
+    await assertSucceeds(updateDoc(memberRef('bob'), { lastSentAt: serverTimestamp() }));
+    await assertFails(updateDoc(memberRef('bob', 'alice'), { lastSentAt: serverTimestamp() }));
+    await assertFails(updateDoc(memberRef('bob'), { readCount: 1 }));
+    await assertFails(updateDoc(memberRef('bob'), { lastReadAt: serverTimestamp() }));
+  });
+
+  it('lets a member clear read positions left in the old place, and no one else’s', async () => {
+    await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore() as unknown as Firestore, 'conversations', CID, 'members', 'bob'), { readCount: 1, lastReadAt: zero }));
+    await assertSucceeds(updateDoc(memberRef('bob'), { readCount: deleteField(), lastReadAt: deleteField() }));
+    await assertFails(updateDoc(memberRef('bob', 'alice'), { readCount: deleteField() }));
   });
 
   it('prevents self-promotion', async () => {
     await assertFails(updateDoc(memberRef('bob'), { role: 'admin' }));
     await assertFails(setDoc(memberRef('mallory'), { uid: 'mallory', role: 'owner' }));
+  });
+});
+
+describe('read positions', () => {
+  const state = (uid: string, cid = CID) => doc(as(uid), 'users', uid, 'readStates', cid);
+
+  it('are private to their owner', async () => {
+    await assertSucceeds(setDoc(state('bob'), { readCount: 1, lastReadAt: serverTimestamp() }));
+    await assertSucceeds(getDoc(state('bob')));
+    await assertFails(getDoc(doc(as('alice'), 'users', 'bob', 'readStates', CID)));
+    await assertFails(getDocs(collection(as('alice'), 'users', 'bob', 'readStates')));
+    await assertSucceeds(getDocs(collection(as('bob'), 'users', 'bob', 'readStates')));
+  });
+
+  it('cannot run ahead of the conversation, go negative, or carry extra fields', async () => {
+    await assertFails(setDoc(state('bob'), { readCount: 99, lastReadAt: serverTimestamp() }));
+    await assertFails(setDoc(state('bob'), { readCount: -1, lastReadAt: serverTimestamp() }));
+    await assertFails(setDoc(state('bob'), { readCount: 1, lastReadAt: serverTimestamp(), extra: true }));
+    await assertFails(setDoc(state('bob'), { readCount: 1, lastReadAt: Timestamp.fromMillis(5) }));
+  });
+
+  it('can only be written for conversations the person belongs to', async () => {
+    await assertFails(setDoc(state('mallory'), { readCount: 0, lastReadAt: serverTimestamp() }));
+    await assertFails(setDoc(doc(as('mallory'), 'users', 'bob', 'readStates', CID), { readCount: 0, lastReadAt: serverTimestamp() }));
+  });
+});
+
+describe('read receipts', () => {
+  const receipt = (uid: string, owner = uid) => doc(as(uid), 'conversations', CID, 'receipts', owner);
+
+  it('are shared inside the conversation and nowhere else', async () => {
+    await assertSucceeds(setDoc(receipt('bob'), { lastReadAt: serverTimestamp() }));
+    await assertSucceeds(getDoc(receipt('alice', 'bob')));
+    await assertFails(getDoc(receipt('mallory', 'bob')));
+  });
+
+  it('can only be written by the member they describe', async () => {
+    await assertFails(setDoc(receipt('alice', 'bob'), { lastReadAt: serverTimestamp() }));
+    await assertFails(setDoc(receipt('mallory'), { lastReadAt: serverTimestamp() }));
+    await assertFails(setDoc(receipt('bob'), { lastReadAt: serverTimestamp(), note: 'x' }));
+    await assertFails(setDoc(receipt('bob'), { lastReadAt: Timestamp.fromMillis(5) }));
+  });
+
+  it('stop being written the moment someone turns read receipts off', async () => {
+    await assertSucceeds(updateDoc(doc(as('bob'), 'users', 'bob'), { 'preferences.readReceipts': false }));
+    await assertFails(setDoc(receipt('bob'), { lastReadAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(doc(as('bob'), 'users', 'bob'), { 'preferences.readReceipts': true }));
+    await assertSucceeds(setDoc(receipt('bob'), { lastReadAt: serverTimestamp() }));
+  });
+
+  it('can be removed by their owner only', async () => {
+    await assertSucceeds(setDoc(receipt('bob'), { lastReadAt: serverTimestamp() }));
+    await assertFails(deleteDoc(receipt('alice', 'bob')));
+    await assertSucceeds(deleteDoc(receipt('bob')));
   });
 });
 
@@ -206,9 +272,18 @@ describe('private data', () => {
 
   it('exposes profiles without allowing writes or bulk download', async () => {
     const db = as('alice');
-    await assertSucceeds(getDocs(query(collection(db, 'publicProfiles'), orderBy('username'), limit(20))));
+    await assertSucceeds(getDocs(query(collection(db, 'publicProfiles'), where('discoverable', '==', true), orderBy('username'), limit(20))));
     await assertFails(getDocs(collection(db, 'publicProfiles')));
+    await assertFails(getDocs(query(collection(db, 'publicProfiles'), orderBy('username'), limit(20))));
+    await assertFails(getDocs(query(collection(db, 'publicProfiles'), where('discoverable', '==', false), orderBy('username'), limit(20))));
     await assertFails(updateDoc(doc(db, 'publicProfiles', 'alice'), { displayName: 'x' }));
+  });
+
+  it('keeps people who opted out of search out of results, but still opens them by ID', async () => {
+    const db = as('alice');
+    const found = await getDocs(query(collection(db, 'publicProfiles'), where('discoverable', '==', true), orderBy('username'), limit(20)));
+    expect(found.docs.map((d) => d.id)).not.toContain('hidden');
+    await assertSucceeds(getDoc(doc(db, 'publicProfiles', 'hidden')));
   });
 
   it('closes server-only collections', async () => {

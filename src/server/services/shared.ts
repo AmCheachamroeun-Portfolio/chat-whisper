@@ -8,17 +8,22 @@ export const profileRef = (uid: string) => adminDb().collection('publicProfiles'
 export const blockRef = (blocker: string, blocked: string) =>
   adminDb().collection('users').doc(blocker).collection('blockedUsers').doc(blocked);
 
-export const newMember = (uid: string, role: GroupRole, readCount = 0) => ({
+/** A person's private place in one conversation; see `users/{uid}/readStates` in the rules. */
+export const readStateRef = (uid: string, cid: string) =>
+  adminDb().collection('users').doc(uid).collection('readStates').doc(cid);
+
+export const newReadState = (readCount = 0) => ({ readCount, lastReadAt: Timestamp.fromMillis(0) });
+
+/** Read positions are not stored here: every member can read this document. */
+export const newMember = (uid: string, role: GroupRole) => ({
   uid,
   role,
   joinedAt: Timestamp.now(),
-  readCount,
-  lastReadAt: Timestamp.fromMillis(0),
   lastSentAt: Timestamp.fromMillis(0),
 });
 
 export const newConversation = (fields: {
-  type: 'direct' | 'group';
+  type: 'direct' | 'group' | 'saved';
   memberIds: string[];
   createdBy: string;
   name?: string;
@@ -33,6 +38,7 @@ export const newConversation = (fields: {
   avatarUrl: null,
   avatarMediaId: null,
   locked: false,
+  pins: [],
   messageCount: 0,
   lastMessage: null,
   lastActivityAt: FieldValue.serverTimestamp(),
@@ -85,14 +91,18 @@ export function notify(
 /**
  * Moves a sender's read position past messages the server wrote on their behalf,
  * but only if nothing older was still unread. Call after all transaction reads.
+ * `legacyMember` covers people whose position has not moved out of the member
+ * document yet (see `features/conversations/workspace.ts`).
  */
 export function advanceIfCaughtUp(
   tx: Transaction,
-  memberRef: DocumentReference,
-  member: DocumentData | undefined,
+  readRef: DocumentReference,
+  readState: DocumentData | undefined,
+  legacyMember: DocumentData | undefined,
   countBefore: number,
   added: number,
 ) {
-  if (!member || (member.readCount ?? 0) < countBefore) return;
-  tx.update(memberRef, { readCount: countBefore + added, lastReadAt: FieldValue.serverTimestamp() });
+  const position = readState?.readCount ?? legacyMember?.readCount;
+  if (typeof position !== 'number' || position < countBefore) return;
+  tx.set(readRef, { readCount: countBefore + added, lastReadAt: FieldValue.serverTimestamp() });
 }

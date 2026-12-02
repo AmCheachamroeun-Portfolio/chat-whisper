@@ -99,6 +99,8 @@ export function route<S extends z.ZodType | undefined = undefined, P = Record<st
         params: await context.params,
         request,
       });
+      // A handler may return a finished response, such as an image.
+      if (result instanceof Response) return result;
       return NextResponse.json(result ?? { ok: true });
     } catch (error) {
       return errorResponse(error, path);

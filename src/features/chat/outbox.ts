@@ -29,7 +29,7 @@ let opened = pending();
 let generation = 0;
 let uid: string | null = null;
 let running = false;
-let caughtUp: (conversationId: string) => boolean = () => false;
+let caughtUp: (conversationId: string) => boolean | undefined = () => undefined;
 
 const publish = async () => useOutbox.setState({ items: await store.listOutbox() });
 
@@ -39,7 +39,7 @@ const publish = async () => useOutbox.setState({ items: await store.listOutbox()
  */
 export const localStore = () => opened;
 
-export async function startOutbox(userId: string, isCaughtUp: (cid: string) => boolean) {
+export async function startOutbox(userId: string, isCaughtUp: (cid: string) => boolean | undefined) {
   const run = ++generation;
   const next = await openLocalStore(userId);
   if (run !== generation) return;

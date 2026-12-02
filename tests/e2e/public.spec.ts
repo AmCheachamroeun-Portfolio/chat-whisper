@@ -65,6 +65,8 @@ test.describe('platform behaviour', () => {
       request.post('/api/messages/delete', { data: {} }), request.post('/api/messages/forward', { data: {} }),
       request.post('/api/blocks', { data: {} }), request.post('/api/media/sign', { data: {} }),
       request.post('/api/media/complete', { data: {} }), request.get('/api/media/abc'),
+      request.get('/api/media/abc/thumbnail'), request.post('/api/messages/pin', { data: {} }),
+      request.post('/api/conversations/saved'),
       request.delete('/api/account'), request.post('/api/presence/sync'),
     ];
     for (const response of await Promise.all(calls)) {

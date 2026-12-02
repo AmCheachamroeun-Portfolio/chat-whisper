@@ -1,13 +1,13 @@
 'use client';
 
 import {
-  getDoc, getDocs, limit, onSnapshot, orderBy, query, startAfter, doc, type DocumentSnapshot,
+  documentId, getDoc, getDocs, limit, onSnapshot, orderBy, query, startAfter, doc, where, type DocumentSnapshot,
 } from 'firebase/firestore';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { LIMITS } from '@/lib/constants';
-import type { Member, Message } from '@/types/models';
+import type { Member, Message, Receipt } from '@/types/models';
 import { applyLiveWindow, applyUpdates } from './model';
-import { membersCol, messagesCol, onMessageWritten, toMember, toMessage } from './repository';
+import { membersCol, messagesCol, onMessageWritten, receiptsCol, toMember, toMessage, toReceipt } from './repository';
 
 /** The live window grows with new arrivals, so recent messages keep updating, up to this many pages. */
 const MAX_LIVE_PAGES = 4;
@@ -161,9 +161,37 @@ export function useMessages(cid: string) {
   return { ...state, hasMore, loadOlder, refresh };
 }
 
-/** Member roles and read positions for the open conversation only. */
+/** Member roles for the open conversation only. */
 export function useMembers(cid: string) {
   const [members, setMembers] = useState<Member[]>([]);
   useEffect(() => onSnapshot(membersCol(cid), (s) => setMembers(s.docs.map(toMember)), () => setMembers([])), [cid]);
   return members;
+}
+
+/** When the others last read this conversation, for people who share that. At most one record per member. */
+export function useReceipts(cid: string) {
+  const [receipts, setReceipts] = useState<Receipt[]>([]);
+  useEffect(() => onSnapshot(receiptsCol(cid), (s) => setReceipts(s.docs.map(toReceipt)), () => setReceipts([])), [cid]);
+  return receipts;
+}
+
+/**
+ * The pinned messages themselves, read live so an edit or a deletion shows at once.
+ * One bounded listener (at most LIMITS.pins messages), and none when nothing is pinned.
+ */
+export function usePinnedMessages(cid: string, messageIds: string[]) {
+  const key = messageIds.join(',');
+  const [found, setFound] = useState<{ key: string; messages: Message[] }>({ key: '', messages: [] });
+  useEffect(() => {
+    if (!key) return;
+    return onSnapshot(
+      query(messagesCol(cid), where(documentId(), 'in', key.split(','))),
+      (snapshot) => setFound({ key, messages: snapshot.docs.map(toMessage) }),
+      () => setFound({ key, messages: [] }),
+    );
+  }, [cid, key]);
+  if (!key || found.key !== key) return [];
+  // Pins are newest first; the query returns them in ID order.
+  const order = new Map(messageIds.map((id, i) => [id, i]));
+  return [...found.messages].sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
 }

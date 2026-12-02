@@ -1,9 +1,9 @@
 import 'server-only';
-import { directConversationId } from '@/lib/constants';
+import { directConversationId, SAVED_NAME, savedConversationId } from '@/lib/constants';
 import { ApiError, forbidden, notFound } from '../errors';
 import { adminDb, adminRtdb } from '../firebase-admin';
 import { drainMirrorRepairs, sameMembers, syncMembership } from '../mirror';
-import { blockRef, conversationRef, newConversation, newMember, profileRef } from './shared';
+import { blockRef, conversationRef, newConversation, newMember, newReadState, profileRef, readStateRef } from './shared';
 
 /** The deterministic ID makes a second conversation between two people impossible. */
 export async function openDirectConversation(uid: string, peerId: string) {
@@ -21,10 +21,34 @@ export async function openDirectConversation(uid: string, peerId: string) {
     // Deliberately does not reveal who blocked whom.
     if (iBlocked!.exists || theyBlocked!.exists) throw forbidden("You can't start a conversation with this person.");
     tx.create(ref, newConversation({ type: 'direct', memberIds: members, createdBy: uid }));
-    for (const id of members) tx.create(ref.collection('members').doc(id), newMember(id, 'member'));
+    for (const id of members) {
+      tx.create(ref.collection('members').doc(id), newMember(id, 'member'));
+      tx.create(readStateRef(id, cid), newReadState());
+    }
   });
   await syncMembership(cid, [], members);
   await drainMirrorRepairs();
+  return { conversationId: cid };
+}
+
+/**
+ * A private conversation with only yourself, for notes, links and forwarded
+ * messages. The ID is derived from your own, so there can only ever be one.
+ */
+export async function openSavedConversation(uid: string) {
+  const cid = savedConversationId(uid);
+  const ref = conversationRef(cid);
+  const created = await adminDb().runTransaction(async (tx) => {
+    const [existing, me] = await tx.getAll(ref, profileRef(uid));
+    if (existing!.exists) return false;
+    if (!me!.exists) throw notFound('Finish setting up your profile first.');
+    tx.create(ref, newConversation({ type: 'saved', memberIds: [uid], createdBy: uid, name: SAVED_NAME }));
+    tx.create(ref.collection('members').doc(uid), newMember(uid, 'member'));
+    tx.create(readStateRef(uid, cid), newReadState());
+    return true;
+  });
+  // Typing state is not used here, but the mirror keeps every conversation consistent.
+  if (created) await syncMembership(cid, [], [uid]);
   return { conversationId: cid };
 }
 

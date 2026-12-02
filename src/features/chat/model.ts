@@ -1,6 +1,6 @@
 /** Pure message-list logic: merging, deduplication, grouping, unread and receipt state. */
 import { LIMITS } from '@/lib/constants';
-import type { Conversation, ConversationState, Member, Message, MessageType } from '@/types/models';
+import type { Conversation, ConversationState, Message, MessageType, Receipt } from '@/types/models';
 import { isSameDay } from '@/utils/format';
 import { truncate } from '@/utils/text';
 
@@ -115,12 +115,23 @@ export interface Delivery {
   readBy: string[];
 }
 
-/** Read means every other current member's read position has passed the message. */
-export function deliveryOf(message: Message, members: Member[], uid: string): Delivery {
+/**
+ * Read means every other current member has shared a read time that has passed the
+ * message. People who keep read receipts off never share one, so their reading is
+ * invisible here. If you share nothing yourself you see nothing either, as in most chat apps.
+ */
+export function deliveryOf(
+  message: Message,
+  receipts: Receipt[],
+  memberIds: string[],
+  uid: string,
+  showReceipts = true,
+): Delivery {
   if (message.failed) return { state: 'failed', readBy: [] };
   if (message.pending) return { state: 'sending', readBy: [] };
-  const others = members.filter((m) => m.uid !== uid);
-  const readBy = others.filter((m) => m.lastReadAt >= message.createdAt).map((m) => m.uid);
+  if (!showReceipts) return { state: 'sent', readBy: [] };
+  const others = memberIds.filter((id) => id !== uid);
+  const readBy = others.filter((id) => (receipts.find((r) => r.uid === id)?.lastReadAt ?? -1) >= message.createdAt);
   return { state: others.length > 0 && readBy.length === others.length ? 'read' : 'sent', readBy };
 }
 
@@ -157,4 +168,17 @@ export function filterConversations(entries: ListEntry[], filter: ConversationFi
         Number(b.state.pinned) - Number(a.state.pinned) ||
         b.conversation.lastActivityAt - a.conversation.lastActivityAt,
     );
+}
+
+/** Lowercases and drops Latin accents so "cafe" finds "Café". Other scripts, such as Khmer, are left untouched. */
+export function foldForSearch(text: string): string {
+  return text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+/** Every word of the search must appear somewhere in the message, in any order. */
+export function matchesSearch(haystack: string, query: string): boolean {
+  const words = foldForSearch(query).split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const text = foldForSearch(haystack);
+  return words.every((w) => text.includes(w));
 }

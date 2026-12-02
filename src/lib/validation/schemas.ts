@@ -42,6 +42,7 @@ export const updateProfileSchema = z
     displayName: displayNameSchema,
     bio: bioSchema,
     avatarMediaId: idSchema.nullable(),
+    discoverable: z.boolean(),
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, 'Nothing to update.');
@@ -81,6 +82,12 @@ export const forwardMessageSchema = z.object({
     .array(z.object({ conversationId: conversationIdSchema, messageId: idSchema }))
     .min(1)
     .max(LIMITS.forwardTargets),
+});
+
+export const pinMessageSchema = z.object({
+  conversationId: conversationIdSchema,
+  messageId: idSchema,
+  pinned: z.boolean(),
 });
 
 export const blockSchema = z.object({ userId: idSchema, blocked: z.boolean() });

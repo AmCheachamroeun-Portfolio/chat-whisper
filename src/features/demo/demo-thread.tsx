@@ -13,6 +13,7 @@ import type { DemoActions } from './use-demo-actions';
 
 const nothingSaved = async (): Promise<Message[]> => [];
 const ignore = () => {};
+const noPins = new Set<string>();
 
 export function DemoThread({ chat, actions, initialUnread, onBack, onDelete }: {
   chat: DemoChat;
@@ -57,7 +58,8 @@ export function DemoThread({ chat, actions, initialUnread, onBack, onDelete }: {
       </div>
       <div className="flex min-h-0 flex-1 flex-col">
         <MessageList
-          uid={DEMO_UID} conversation={chat.conversation} messages={chat.messages} members={chat.members} profiles={DEMO_PROFILES}
+          uid={DEMO_UID} conversation={chat.conversation} messages={chat.messages} members={chat.members} receipts={chat.reads.filter((r) => r.uid !== DEMO_UID)} showReceipts
+          pinnedIds={noPins} canPin={false} profiles={DEMO_PROFILES}
           unreadFrom={unreadFrom} hasMore={false} loadingOlder={false} jumpTo={jumpTo} scrollSignal={scrollSignal} typing={typing}
           onLoadOlder={ignore} onBottomChange={ignore}
           onReply={(m) => { setEditing(null); setReplyTo(m); }}

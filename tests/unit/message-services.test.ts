@@ -3,7 +3,7 @@ import { documents } from '../stubs/fake-admin-firestore';
 
 vi.mock('firebase-admin/firestore', async () => {
   const { FieldValue } = await import('../stubs/fake-admin-firestore');
-  return { FieldValue, Timestamp: { fromMillis: (ms: number) => ms } };
+  return { FieldValue, Timestamp: { fromMillis: (ms: number) => ms, now: () => 1 } };
 });
 vi.mock('@/server/firebase-admin', async () => {
   const { fakeDb } = await import('../stubs/fake-admin-firestore');
@@ -23,8 +23,10 @@ const message = (extra: Record<string, unknown> = {}) =>
 
 function seed(cid: string, readByAlice: number) {
   documents.set(`conversations/${cid}`, { type: 'group', name: 'Crew', memberIds: ['alice', 'bob'], messageCount: 5, locked: false });
-  documents.set(`conversations/${cid}/members/alice`, { uid: 'alice', role: 'owner', readCount: readByAlice });
-  documents.set(`conversations/${cid}/members/bob`, { uid: 'bob', role: 'member', readCount: 0 });
+  documents.set(`conversations/${cid}/members/alice`, { uid: 'alice', role: 'owner' });
+  documents.set(`conversations/${cid}/members/bob`, { uid: 'bob', role: 'member' });
+  documents.set(`users/alice/readStates/${cid}`, { readCount: readByAlice });
+  documents.set(`users/bob/readStates/${cid}`, { readCount: 0 });
 }
 
 beforeEach(() => {
@@ -69,19 +71,27 @@ describe('unread counts after server-written messages', () => {
     seed('c2', 5);
     await forward();
     expect(get('conversations/c2')).toMatchObject({ messageCount: 6 });
-    expect(get('conversations/c2/members/alice')).toMatchObject({ readCount: 6 });
-    expect(get('conversations/c2/members/bob')).toMatchObject({ readCount: 0 });
+    expect(get('users/alice/readStates/c2')).toMatchObject({ readCount: 6 });
+    expect(get('users/bob/readStates/c2')).toMatchObject({ readCount: 0 });
   });
 
   it('keeps older unread messages unread', async () => {
     seed('c2', 2);
     await forward();
-    expect(get('conversations/c2/members/alice')).toMatchObject({ readCount: 2 });
+    expect(get('users/alice/readStates/c2')).toMatchObject({ readCount: 2 });
   });
 
   it('covers notices written by the sender’s own group actions', async () => {
     await groupAction('alice', 'c1', { action: 'update', name: 'New name' });
-    expect(get('conversations/c1/members/alice')).toMatchObject({ readCount: 6 });
+    expect(get('users/alice/readStates/c1')).toMatchObject({ readCount: 6 });
+  });
+
+  it('still honours a position that has not moved out of the member record yet', async () => {
+    seed('c2', 5);
+    documents.delete('users/alice/readStates/c2');
+    documents.set('conversations/c2/members/alice', { uid: 'alice', role: 'owner', readCount: 5 });
+    await forward();
+    expect(get('users/alice/readStates/c2')).toMatchObject({ readCount: 6 });
   });
 
   it('updates membership access only when membership changes', async () => {

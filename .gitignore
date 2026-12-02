@@ -14,11 +14,15 @@ next-env.d.ts
 *service-account*.json
 *firebase-adminsdk*.json
 
-# Firebase emulators
+# Firebase emulators, logs and local tooling
 .firebase/
 *-debug.log
+*.log
 emulator-data/
 .DS_Store
+.vercel/
+blob-report/
+.cache/
 
 # Developer knowledge tools (Graphify and Obsidian): generated or machine-specific
 graphify-out/
@@ -30,3 +34,6 @@ knowledge/.obsidian/
 
 # Screenshots and video for the portfolio, kept on this computer
 portfolio-assets/
+
+# Files Claude produces for review. Files already committed stay; new ones are not added by accident.
+Claude outputs/

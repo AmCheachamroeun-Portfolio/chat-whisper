@@ -8,17 +8,18 @@ It is **not end-to-end encrypted**. Data is encrypted in transit and stored with
 
 ## Status
 
-Last checked 30 November 2026. The live site is <https://chat-whisper-green.vercel.app/>.
+Last checked 2 December 2026. The live site is <https://chat-whisper-green.vercel.app/>.
 
 | What | State |
 | --- | --- |
 | Firebase and Cloudinary configured, app deployed | Done by the owner |
-| Sign-up and sign-in on the live site | Checked by hand by the owner (before the redesign) |
+| Sign-up and sign-in on the live site | Checked by hand by the owner |
 | Lint, type check, production build (no service credentials) | Pass |
-| Unit tests | 134 pass |
-| Browser tests without any service | 47 pass, 15 skipped |
-| Browser tests with the sign-in (Auth) emulator | 49 pass, 13 skipped |
-| Database rule tests, server service tests, messaging browser tests | **Not run** (the Firestore and Realtime Database emulators could not be downloaded where this was built) |
+| Unit tests | 166 pass |
+| Browser tests without any service | 47 pass, 17 skipped |
+| Browser tests with the sign-in (Auth) emulator | Passed before the latest changes; **not re-run since** |
+| Database rule tests, server service tests, messaging browser tests (including the newest rules for read receipts, pins and search visibility) | **Written, not run**: the Firestore and Realtime Database emulators could not be downloaded where this was built |
+| Continuous integration (GitHub Actions) | Added, **has not run yet**; it starts on your next push or pull request |
 | Messaging, groups, files, voice, presence against real services | **Not verified** |
 | Safari and Firefox | **Not tested** |
 
@@ -37,7 +38,10 @@ The demo covers the conversation list and conversations. Group management, the d
 - **Accounts:** email and password or Google, email verification, password reset, unique usernames, profile photo and bio, password change, account deletion.
 - **People:** username search, public profiles, contacts, recent people, block and unblock. Email addresses are never shown to others.
 - **Messages:** text, photos, files, voice messages, emoji and reactions, reply, edit, delete, forward, copy, date separators, unread marker, sending/sent/read/failed states, retry, typing, online and last seen.
-- **Conversations:** direct and group, search, filters, pin, mute, archive, mark unread, drafts, shared photos and files.
+- **Pinned messages:** up to five per conversation, shown in a strip above the messages that jumps to the original. In groups only owners and admins can pin; deleting a message removes its pin.
+- **Saved Messages:** a private conversation with yourself for notes, files and forwarded messages. Only you can open it.
+- **Conversations:** direct and group, search (several words at once, accents ignored), filters, pin, mute, archive, mark unread, drafts, shared photos, files and voice messages (24 at a time, with small previews).
+- **Privacy:** choose whether others see you online and your last seen time, whether read receipts are shared (turning them off hides others' too), and whether people can find you by username.
 - **Groups:** owner, admin and member roles; add, remove, promote, demote, transfer, leave; system messages.
 - **Offline:** cached conversations, drafts and an unsent-message queue that sends after reconnecting.
 - **Notifications:** in-app alerts, unread badges, and optional browser notifications while the app is open. There is no background push.
@@ -128,6 +132,8 @@ Without any configuration the app still builds and runs; the demo at `/demo` wor
 
 ## Testing
 
+Continuous integration is defined in `.github/workflows/ci.yml` (lint, types, unit tests, build, browser tests, and the emulator tests) and `.github/dependabot.yml` (weekly dependency pull requests; routine updates are grouped, major ones are separate, and nothing merges by itself).
+
 Browser tests need a browser once: `npx playwright install chromium`, or set `PW_CHANNEL=chrome` to use an installed Google Chrome. They build the app and serve it on port 3100.
 
 Some browser tests skip themselves when what they need is not available, and the report shows them as skipped. A skipped test has verified nothing.
@@ -158,19 +164,24 @@ Screenshots and a short video with fictional people are kept locally in `portfol
 - Everything marked "not run", "not verified" or "not tested" above. Cloudinary behaviour (signed uploads, private download links, raw files) has only been tested against stand-ins.
 
 **Messaging**
-- Search covers only messages already loaded or cached on the device. Firestore has no built-in full-text search.
+- Search covers only messages already loaded or cached on the device. Firestore has no built-in full-text search, and no paid search service is used. A "Links" filter exists in search but not in the shared-media panel.
 - Live updates are bounded. The newest 30 messages update live and the window grows to 120 as messages arrive; after growth, a message that has slid out updates again once 10 more have slid out. Up to four older pages stay live; pages beyond that are read once (and refreshed after your own changes). After a long disconnect, loaded history resets to the newest page.
-- The conversation list preview and a reply's quoted words are limited in length, but the rules cannot check them against the real message. A modified app could write a misleading preview. Deleted messages cannot be quoted again once the updated rules are deployed.
+- The conversation list preview and a reply's quoted words are limited in length, but the rules cannot check them against the real message. A modified app could write a misleading preview. Deleted messages cannot be quoted again once the updated rules are deployed. Pinned messages avoid this problem: only the message ID is stored, and the text shown always comes from the real message.
 - Pinned conversations outside the loaded list stay visible for the first 20 only.
 - Group members can read the group's full history, including from before they joined.
 - Blocking someone stops direct messages; it does not hide either person inside groups you share.
-- Read receipts cannot be switched off.
+- Turning read receipts off hides them in both directions, as in other messengers. Read positions recorded before this change are moved into a private place the first time each conversation is opened, so it can take a while for older conversations to stop exposing them.
+- "Appear in search" hides you from username search only. People you already share a conversation with, or who know your username, can still open your public profile.
+- Typing indicators are shown to people in the conversation even when "Show when I'm online" is off.
 
 **Media**
 - Profile and group photos are public to anyone with the link. Message attachments are private.
-- Abandoned uploads are not cleaned up (a safe approach is described in [docs/SECURITY.md](docs/SECURITY.md); nothing deletes files today).
-- Voice recordings made in some browsers (WebM) may not play in older Safari.
-- Shared photos and files show the latest 24.
+- Abandoned uploads (picked but never sent) are not cleaned up; a safe approach is described in [docs/SECURITY.md](docs/SECURITY.md) and nothing deletes them today. Files in a conversation that is deleted entirely, and in a deleted account's conversations, are now removed with it.
+- Voice recordings made in some browsers (WebM) may not play in older Safari. The app now says so instead of failing silently; it does not convert audio.
+- Small photo previews are fetched through the app's own server from Cloudinary. That has not been run against a real Cloudinary account.
+
+**Not built, on purpose**
+- Background push notifications and scheduled messages. Push needs a service worker, a Firebase Cloud Messaging key and a server that sends; scheduled messages need a server-side timer (for example Vercel Cron or Cloud Scheduler), because a timer in the browser stops when the tab closes. Both add moving parts, and scheduling reliably is likely to need a paid plan. They were left out rather than added half-working.
 
 **Other**
 - No background push notifications. Browser notifications work only while the app is open, and some mobile browsers do not support them.

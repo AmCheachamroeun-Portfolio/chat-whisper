@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowDown, Copy, CornerUpRight, MoreHorizontal, Pencil, Reply, RotateCcw, SmilePlus, Trash2 } from 'lucide-react';
+import { ArrowDown, Copy, CornerUpRight, MoreHorizontal, Pencil, Pin, PinOff, Reply, RotateCcw, SmilePlus, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Avatar } from '@/components/ui/avatar';
 import { ContextMenu, type Anchor, type MenuItem } from '@/components/ui/menu';
@@ -11,10 +11,11 @@ import { displayNameOf } from '@/features/profile/names';
 import { useLongPress } from '@/hooks/use-long-press';
 import { REACTIONS } from '@/lib/constants';
 import { toast, toastError } from '@/stores/toast';
-import type { Attachment, Conversation, Member, Message, PublicProfile } from '@/types/models';
+import type { Attachment, Conversation, Member, Message, PublicProfile, Receipt } from '@/types/models';
 import { cn } from '@/utils/cn';
 import { formatDayLabel } from '@/utils/format';
 import { MessageBubble } from './message-bubble';
+import { copyText } from '@/utils/clipboard';
 import { buildTimeline, deliveryOf, previewText } from './model';
 import { systemText } from './system-text';
 
@@ -25,6 +26,13 @@ export interface MessageListProps {
   conversation: Conversation;
   messages: Message[];
   members: Member[];
+  /** When others last read the conversation; empty for people who keep receipts off. */
+  receipts: Receipt[];
+  /** Show read marks. False when you do not share your own. */
+  showReceipts: boolean;
+  /** IDs of pinned messages, and whether you may change them. */
+  pinnedIds: Set<string>;
+  canPin: boolean;
   profiles: Record<string, PublicProfile | null>;
   unreadFrom: string | null;
   hasMore: boolean;
@@ -39,6 +47,7 @@ export interface MessageListProps {
   onEdit: (m: Message) => void;
   onDelete: (m: Message) => void;
   onForward?: (m: Message) => void;
+  onPin?: (m: Message, pinned: boolean) => void;
   /** `emoji` null removes this person's reaction. */
   onReact: (m: Message, emoji: string | null) => Promise<unknown>;
   onRetry: (id: string) => void;
@@ -49,6 +58,11 @@ export interface MessageListProps {
 export function MessageList(p: MessageListProps) {
   const uid = p.uid;
   const group = p.conversation.type === 'group';
+  // Nobody else reads Saved Messages, so only problems with sending are worth showing there.
+  const deliveryFor = (m: Message) => {
+    const delivery = deliveryOf(m, p.receipts, p.conversation.memberIds, uid, p.showReceipts);
+    return p.conversation.type === 'saved' && (delivery.state === 'sent' || delivery.state === 'read') ? undefined : delivery;
+  };
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
@@ -145,7 +159,7 @@ export function MessageList(p: MessageListProps) {
       .catch(() => toastError(null, "Couldn't add that reaction."));
 
   const copy = (text: string) =>
-    navigator.clipboard.writeText(text).then(() => toast('Copied'), () => toastError(null, "Couldn't copy."));
+    copyText(text).then((ok) => (ok ? toast('Copied') : toastError(null, "Couldn't copy.")));
 
   const itemsFor = (m: Message): MenuItem[] => {
     if (m.failed) {
@@ -163,6 +177,9 @@ export function MessageList(p: MessageListProps) {
       sent && !p.conversation.locked && { label: 'Reply', icon: Reply, onSelect: () => p.onReply(m) },
       !!m.text && { label: 'Copy text', icon: Copy, onSelect: () => void copy(m.text) },
       sent && !!forward && { label: 'Forward', icon: CornerUpRight, onSelect: () => forward!(m) },
+      sent && !!p.onPin && p.canPin && !p.conversation.locked && m.type !== 'system' && (p.pinnedIds.has(m.id)
+        ? { label: 'Unpin', icon: PinOff, onSelect: () => p.onPin!(m, false) }
+        : { label: 'Pin', icon: Pin, onSelect: () => p.onPin!(m, true) }),
       sent && own && !p.conversation.locked && m.type !== 'voice' && { label: 'Edit', icon: Pencil, onSelect: () => p.onEdit(m) },
       sent && (own || (group && canModerateMessage(myRole, senderRole))) && { label: 'Delete', icon: Trash2, danger: true, onSelect: () => p.onDelete(m) },
     ];
@@ -201,7 +218,7 @@ export function MessageList(p: MessageListProps) {
               <Row
                 key={item.key} message={m} first={item.first} last={item.last} group={group} uid={uid}
                 profiles={p.profiles} original={m.replyTo ? byId.get(m.replyTo.id) : undefined}
-                delivery={m.senderId === uid ? deliveryOf(m, p.members, uid) : undefined}
+                delivery={m.senderId === uid ? deliveryFor(m) : undefined}
                 highlighted={highlight === m.id} canAct={!m.pending && !p.conversation.locked}
                 onMenu={openMenu} onReact={react} onJump={jump} onReply={p.onReply} onOpenImage={(a: Attachment) => setViewer(a.mediaId)}
                 onRetry={p.onRetry} onDiscard={p.onDiscard}

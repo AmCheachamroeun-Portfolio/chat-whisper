@@ -11,7 +11,7 @@ Firestore charges per document **read** and **write**. The Firebase and Cloudina
 - Typing writes at most once every 3 seconds, to the Realtime Database.
 - Read position writes are delayed 700 ms and sent only when the newest message is on screen.
 - No polling and no keep-alive requests.
-- Shared media and images load only when needed; photos are shrunk to 1,920 px WebP before upload.
+- Shared media and images load only when needed; photos are shrunk to 1,920 px WebP before upload. The shared-media panel reads 24 at a time on request and shows small (about 256 px) previews instead of the full photos.
 - Listeners stop when screens close.
 
 ## Listeners
@@ -19,7 +19,8 @@ Firestore charges per document **read** and **write**. The Firebase and Cloudina
 | While | Listeners |
 | --- | --- |
 | Signed in | own profile, own account, conversations, conversation settings, read positions, notifications |
-| Chat open | + latest messages, up to 4 older pages, members; presence and typing |
+| Chat open | + latest messages, up to 4 older pages, members, read receipts (one record per member); presence and typing |
+| A conversation with pins | + one listener on at most 5 pinned messages |
 | Pinned or open conversations outside the loaded list | + one per conversation (pinned limited to 20) |
 | Contacts or blocked screens | + that list |
 
@@ -34,21 +35,41 @@ C = conversations loaded, N = people in a group.
 | Busy chat left open | the window is re-read each time it widens (at most 3 times: 60, 90, 120) | 0 |
 | Send a text message | a few reads made by the rules | 3 |
 | Each recipient with the app open | about 1, or about 3 with the chat open | 1 when they read it |
-| Each read-position update | about 1 for that reader + 1 per person viewing the chat | (counted above) |
+| Each read-position update | 0 for others (it is private) | 1 for your position, plus 1 receipt write if read receipts are on, which every other viewer of the chat receives (about 1 read each) |
 | Edit | rules reads | 1–2 |
 | React | rules reads | 1 |
 | Delete | about 4–5 (server, including rate limit) + replies quoting it + 1 repair check where memberships change | 2–3 + one per quoting reply, plus file cleanup |
 | Any server request | 1 for rate limiting + the action's own | 1 for rate limiting + the action's own |
 | Upload a file | about 5 | about 4 |
 | Open a private file (new link) | 3 | 1 |
+| Show one photo preview in shared media | 3 | 1 (rate limit) |
+| Pin or unpin a message | about 4 | 2 |
+| Open Saved Messages for the first time | about 3 | about 5 |
 | Group change | members involved | members involved + system message + notifications |
 | Account deletion | grows with conversations and members | grows likewise |
 
 ### The main risk: busy groups
 
-Each reader who has a group open records their position, and every other viewer receives that change. Cost therefore grows roughly with **N²** per message. For 10 people all watching, one message is on the order of 12 writes and 100+ reads, so the free daily quota covers only a few hundred such messages. A one-to-one conversation costs far less (about 4 writes and 10 reads), a few thousand messages per day.
+Each reader who has a group open records their position, and (while read receipts are on) every other viewer receives the small receipt change. Cost therefore still grows roughly with **N²** per message, though the position itself is no longer sent to others. Turning read receipts off removes that fan-out for that person. For 10 people all watching, one message is on the order of 12 writes and 100+ reads, so the free daily quota covers only a few hundred such messages. A one-to-one conversation costs far less (about 4 writes and 10 reads), a few thousand messages per day.
 
 If this matters: record read positions less often, or show receipts only in smaller groups.
+
+### Photo previews
+
+Opening the Photos tab in a conversation's details fetches up to 24 small previews, one request each. A request costs about 3 reads and 1 write (the rate-limit counter), so a full page is roughly 72 reads and 24 writes, and previews already shown are kept in memory for the session. This was not measured against a real Firebase project.
+
+### Bundle size (production build, uncompressed JavaScript)
+
+| Route | Before (343a8c9) | After |
+| --- | --- | --- |
+| `/chats/[conversationId]` | 1,595 KB | 1,606 KB |
+| `/chats` | 1,408 KB | 1,413 KB |
+| `/sign-in` | 1,528 KB | 1,530 KB |
+| `/demo` | 472 KB | 472 KB |
+| All JavaScript | 1,918 KB | 1,934 KB |
+| CSS | 51 KB | 52 KB |
+
+Measured with Next's own route statistics on 2 December 2026. The additions (pins, Saved Messages, shared media pages, privacy settings) cost about 11 KB on the chat route.
 
 ## Reconnecting and caching
 

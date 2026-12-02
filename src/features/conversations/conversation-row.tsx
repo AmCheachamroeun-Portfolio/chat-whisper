@@ -18,6 +18,8 @@ export interface ConversationRowProps {
   muted?: boolean;
   archived?: boolean;
   online?: boolean;
+  /** Saved Messages: shown with a bookmark. */
+  saved?: boolean;
   selected?: boolean;
   query?: string;
   onContextMenu?: (event: React.MouseEvent) => void;
@@ -42,7 +44,7 @@ export function ConversationRow(p: ConversationRowProps) {
         p.selected ? 'row-selected max-md:bg-hover' : 'hover:bg-hover',
       )}
     >
-      <Avatar name={p.title} src={p.avatarUrl} seed={p.seed} online={p.online} />
+      <Avatar name={p.title} src={p.avatarUrl} seed={p.seed} online={p.online} saved={p.saved} />
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-2">
           <span className={cn('min-w-0 flex-1 truncate', isUnread ? 'font-semibold' : 'font-medium')}>

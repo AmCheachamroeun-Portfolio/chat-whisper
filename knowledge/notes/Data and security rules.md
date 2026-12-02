@@ -14,11 +14,13 @@ Full schema: [[docs · DATABASE]]. Threats and protections: [[docs · SECURITY]]
 | --- | --- |
 | `users/{uid}` | Own document; may change preferences only |
 | `users/{uid}/conversationStates`, `contacts` | Own, with field checks |
+| `users/{uid}/readStates` | Own only; the count may not pass the conversation's message count |
 | `users/{uid}/blockedUsers` | Read only; the server writes |
 | `users/{uid}/notifications` | Read, mark read, delete; the server creates |
-| `publicProfiles/{uid}` | Signed-in read, lists capped at 20; the server writes |
-| `conversations/{cid}` | Members read; may update only as part of sending or editing |
-| `conversations/{cid}/members` | Members read; own read position and send time only |
+| `publicProfiles/{uid}` | Signed-in read; searches capped at 20 and only for `discoverable` profiles; the server writes |
+| `conversations/{cid}` | Members read; may update only as part of sending or editing (never `pins`) |
+| `conversations/{cid}/members` | Members read; own send time only (old read fields may only be removed) |
+| `conversations/{cid}/receipts/{uid}` | Members read; written only by that member while read receipts are on |
 | `conversations/{cid}/messages` | Members read, create, edit own, react |
 | `usernames`, `media`, `rateLimits`, `mirrorRepairs` | None; server only |
 
@@ -33,6 +35,6 @@ Full schema: [[docs · DATABASE]]. Threats and protections: [[docs · SECURITY]]
 
 ## Checks
 
-[[tests · emulator · rules.test.ts]] (rules), [[tests · emulator · services.test.ts]] (server services), [[tests · unit · api-security.test.ts]] (route wrapper and access checks), [[tests · unit · mirror.test.ts]], [[tests · unit · message-services.test.ts]]
+[[tests · emulator · rules.test.ts]] (rules), [[tests · emulator · services.test.ts]] (server services), [[tests · unit · api-security.test.ts]] (route wrapper and access checks), [[tests · unit · mirror.test.ts]], [[tests · unit · message-services.test.ts]], [[tests · unit · pins-and-saved.test.ts]], [[tests · unit · profile-visibility.test.ts]]
 
 Rule changes only take effect after you deploy them: [[docs · DEPLOYMENT]].

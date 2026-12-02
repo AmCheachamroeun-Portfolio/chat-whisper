@@ -1,6 +1,6 @@
 /** Fictional data and pure updates for the guest demo. Nothing here talks to a server. */
 import { previewText, type ListEntry } from '@/features/chat/model';
-import type { Attachment, Member, Message, PublicProfile } from '@/types/models';
+import type { Attachment, Member, Receipt, Message, PublicProfile } from '@/types/models';
 
 export const DEMO_UID = 'you';
 
@@ -26,6 +26,8 @@ export interface DemoChat extends ListEntry {
   peerId: string | null;
   avatarUrl: null;
   members: Member[];
+  /** When each person last read the chat. Everyone shares receipts in the demo. */
+  reads: Receipt[];
   messages: Message[];
 }
 
@@ -69,10 +71,12 @@ function chat(options: {
     state: { pinned: !!options.pinned, muted: !!options.muted, archived: false, markedUnread: false },
     members: memberIds.map((uid, i) => ({
       uid, role: !peerId && i === 1 ? 'owner' : 'member', joinedAt: now - 9000 * MINUTE,
-      readCount: messages.length, lastReadAt: uid === DEMO_UID ? (messages.at(-1 - unread)?.createdAt ?? seenUntil) : seenUntil,
+    })),
+    reads: memberIds.map((uid) => ({
+      uid, lastReadAt: uid === DEMO_UID ? (messages.at(-1 - unread)?.createdAt ?? seenUntil) : seenUntil,
     })),
     conversation: {
-      id, type: peerId ? 'direct' : 'group', memberIds, participants: peerId ? memberIds : [], locked: false,
+      id, type: peerId ? 'direct' : 'group', memberIds, participants: peerId ? memberIds : [], locked: false, pins: [],
       name: peerId ? '' : title, description: '', avatarUrl: null, createdBy: others[0]!,
       lastActivityAt: now, messageCount: messages.length, lastMessage: null, hasPendingWrites: false,
     },

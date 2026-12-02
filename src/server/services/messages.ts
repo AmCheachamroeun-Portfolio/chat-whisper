@@ -1,14 +1,15 @@
 import 'server-only';
-import { FieldValue, type DocumentReference } from 'firebase-admin/firestore';
+import { FieldValue, Timestamp, type DocumentReference } from 'firebase-admin/firestore';
 import type { z } from 'zod';
 import { previewText } from '@/features/chat/model';
 import { DELETED_PREVIEW } from '@/lib/constants';
-import { canModerateMessage } from '@/features/groups/permissions';
+import { canModerateMessage, canPinMessages } from '@/features/groups/permissions';
 import type { forwardMessageSchema } from '@/lib/validation/schemas';
+import { LIMITS } from '@/lib/constants';
 import { ApiError, forbidden, notFound } from '../errors';
 import { adminDb } from '../firebase-admin';
 import { releaseMedia } from './media';
-import { advanceIfCaughtUp, conversationRef } from './shared';
+import { advanceIfCaughtUp, conversationRef, readStateRef } from './shared';
 
 /** Soft delete: content is erased, a tombstone keeps ordering and replies stable. */
 export async function deleteMessage(uid: string, cid: string, mid: string) {
@@ -33,7 +34,12 @@ export async function deleteMessage(uid: string, cid: string, mid: string) {
     tx.update(messageRef, {
       text: '', attachment: null, replyTo: null, reactions: {}, deletedAt: FieldValue.serverTimestamp(),
     });
-    if (conversation.lastMessage?.id === mid) tx.update(ref, { 'lastMessage.text': DELETED_PREVIEW });
+    const patch: Record<string, unknown> = {};
+    if (conversation.lastMessage?.id === mid) patch['lastMessage.text'] = DELETED_PREVIEW;
+    // A deleted message cannot stay pinned.
+    const pins = (conversation.pins ?? []) as Array<{ messageId: string }>;
+    if (pins.some((p) => p.messageId === mid)) patch.pins = pins.filter((p) => p.messageId !== mid);
+    if (Object.keys(patch).length) tx.update(ref, patch);
     return (message.attachment?.mediaId as string | undefined) ?? null;
   });
   await scrubReplyPreviews(ref, mid);
@@ -62,9 +68,9 @@ export async function forwardMessage(uid: string, input: z.output<typeof forward
     const ref = conversationRef(target.conversationId);
     const messageRef = ref.collection('messages').doc(target.messageId);
     await adminDb().runTransaction(async (tx) => {
-      const memberRef = ref.collection('members').doc(uid);
-      const [from, original, to, existing, sender] = await tx.getAll(
-        source, source.collection('messages').doc(input.messageId), ref, messageRef, memberRef,
+      const [from, original, to, existing, sender, senderRead] = await tx.getAll(
+        source, source.collection('messages').doc(input.messageId), ref, messageRef,
+        ref.collection('members').doc(uid), readStateRef(uid, target.conversationId),
       );
       if (!from!.data()?.memberIds.includes(uid) || !to!.data()?.memberIds.includes(uid)) throw forbidden();
       if (to!.data()!.locked) throw forbidden("You can't send messages in that conversation.");
@@ -96,7 +102,44 @@ export async function forwardMessage(uid: string, input: z.output<typeof forward
         messageCount: FieldValue.increment(1),
         lastActivityAt: FieldValue.serverTimestamp(),
       });
-      advanceIfCaughtUp(tx, memberRef, sender!.data(), (to!.data()!.messageCount as number) ?? 0, 1);
+      advanceIfCaughtUp(
+        tx, readStateRef(uid, target.conversationId), senderRead!.data(), sender!.data(),
+        (to!.data()!.messageCount as number) ?? 0, 1,
+      );
     });
   }
+}
+
+/**
+ * Pins or unpins a message. Done on the server so the rule "who may pin" lives in
+ * one place and the list of pins can never be written by a client.
+ * Only the message's ID is stored: what people see is always read from the message
+ * itself, so an edit or deletion shows up and a pin can't carry misleading words.
+ */
+export async function setPinned(uid: string, cid: string, mid: string, pinned: boolean) {
+  const ref = conversationRef(cid);
+  await adminDb().runTransaction(async (tx) => {
+    const [conversationSnap, memberSnap, messageSnap] = await tx.getAll(
+      ref, ref.collection('members').doc(uid), ref.collection('messages').doc(mid),
+    );
+    const conversation = conversationSnap!.data();
+    if (!conversation?.memberIds.includes(uid) || !memberSnap!.exists) throw forbidden();
+    if (conversation.locked) throw forbidden("You can't change this conversation.");
+    if (conversation.type === 'group' && !canPinMessages(memberSnap!.data()!.role)) {
+      throw forbidden('Only group owners and admins can pin messages.');
+    }
+    const pins = ((conversation.pins ?? []) as Array<{ messageId: string; pinnedBy: string; pinnedAt: unknown }>);
+    const already = pins.some((p) => p.messageId === mid);
+    if (!pinned) {
+      if (already) tx.update(ref, { pins: pins.filter((p) => p.messageId !== mid) });
+      return;
+    }
+    if (already) return;
+    const message = messageSnap!.data();
+    if (!message || message.deletedAt || message.type === 'system') throw notFound('That message is no longer available.');
+    if (pins.length >= LIMITS.pins) {
+      throw new ApiError(409, `You can pin up to ${LIMITS.pins} messages. Unpin one first.`, 'too_many_pins');
+    }
+    tx.update(ref, { pins: [{ messageId: mid, pinnedBy: uid, pinnedAt: Timestamp.now() }, ...pins] });
+  });
 }

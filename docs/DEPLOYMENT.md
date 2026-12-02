@@ -4,7 +4,23 @@ The repository owner has deployed the app to Vercel. These steps describe doing 
 
 If your Vercel project is connected to the GitHub repository, **pushing to the production branch deploys the site**.
 
-## Releasing the 30 November 2026 changes
+## Releasing the 2 December 2026 changes
+
+These changes move where read positions are stored, so the app code and the rules must go out **together**. Old app code with the new rules (or the reverse) stops unread counts and read ticks working until the other half arrives, so do steps 4 and 5 back to back, at a quiet moment. Nothing loses messages either way.
+
+1. Run `npm run check`, `npm run test:rules` and `npm run test:e2e:emulator` on your computer. The rule tests for read receipts, pins and search visibility have **never been run**, so fix any failure before continuing.
+2. Review the difference in `firestore.rules` and `firestore.indexes.json`.
+3. Deploy the new index and wait until it shows as **Enabled** in the Firebase console (**Firestore → Indexes**): `npx firebase deploy --only firestore:indexes`. Username search needs it. `database.rules.json` did not change.
+4. Deploy the app (push, or your usual way). No environment variables changed.
+5. Deploy the rules: `npx firebase deploy --only firestore:rules`.
+6. Sign in once with each existing account. Each profile gets its new "Appear in search" value (on) the first time its owner opens the app, so until then those people do not show up in username search. New accounts are fine from the start.
+7. Work through "Check after deploying" below, including the checks for pins, Saved Messages, read receipts off, and "Appear in search" off.
+
+Read positions saved the old way are moved to the new private place the first time each conversation is opened; nothing needs migrating by hand.
+
+If you also have not deployed the 30 November rules, this deployment includes them.
+
+## Releasing the 30 November 2026 changes (included above)
 
 1. Run `npm run check`, `npm run test:rules` and `npm run test:e2e:emulator` on your computer.
 2. Review the difference in `firestore.rules` (two additions: replies may not quote deleted words; `mirrorRepairs` is closed to browsers).
@@ -43,6 +59,11 @@ Use two real accounts in two browsers.
 - [ ] Sign up, verify, onboard; sign in with Google
 - [ ] Send, receive, edit, delete, react, reply, forward
 - [ ] Read ticks, typing, online status and last seen
+- [ ] Pin a message in a direct chat, and in a group as admin (a plain member cannot); the strip jumps to it; deleting it removes the pin
+- [ ] Saved Messages opens, takes text, a file and a forwarded message, and a second account cannot open it
+- [ ] With read receipts off for one account, neither side sees "Read" for new messages
+- [ ] With "Appear in search" off, the account no longer turns up in username search but still opens from a shared conversation
+- [ ] Shared photos in a conversation's details load in pages with small previews
 - [ ] Send a photo, file (including PDF) and voice message; open and download them
 - [ ] A third account cannot open the conversation link
 - [ ] Blocking stops messages both ways

@@ -5,18 +5,19 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, buttonClass } from '@/components/ui/button';
-import { ConfirmDialog } from '@/components/ui/dialog';
+import { ConfirmDialog, Dialog } from '@/components/ui/dialog';
 import { Spinner } from '@/components/ui/spinner';
 import { EmptyState, RowSkeletons } from '@/components/ui/states';
-import { useUid } from '@/features/auth/session';
+import { useSession, useUid } from '@/features/auth/session';
 import { useBlocked, usePersonActions } from '@/features/contacts/hooks';
 import { DetailsPanel } from '@/features/conversations/details-panel';
 import { useEntries, useWorkspace, type Entry } from '@/features/conversations/workspace';
+import { canPinMessages } from '@/features/groups/permissions';
 import { displayNameOf, useProfiles } from '@/features/profile/profiles';
 import { usePresence } from '@/features/presence/presence';
 import { useTypers } from '@/features/presence/typing';
 import { api } from '@/services/api';
-import { toastError } from '@/stores/toast';
+import { toast, toastError } from '@/stores/toast';
 import type { Message } from '@/types/models';
 import { formatLastSeen } from '@/utils/format';
 import { Composer } from './composer';
@@ -24,12 +25,14 @@ import { bottomInset, topInset } from './insets';
 import { ForwardDialog } from './forward-dialog';
 import { MessageList } from './message-list';
 import { MessageSearch } from './message-search';
+import { MessageText } from './message-bubble';
+import { PinnedBar } from './pinned-bar';
 import { firstUnreadId, mergeMessages } from './model';
 import { discard, outboxMessage, retry, useOutbox } from './outbox';
 import { cachedMessages, markRead, setConversationState, setReaction } from './repository';
 import { ThreadHeader } from './thread-header';
 import { useComposerDriver } from './use-composer-driver';
-import { useMembers, useMessages } from './use-messages';
+import { useMembers, useMessages, usePinnedMessages, useReceipts } from './use-messages';
 
 function Unavailable() {
   return (
@@ -69,7 +72,10 @@ function Thread({ entry }: { entry: Entry }) {
   const history = useMessages(cid);
   const members = useMembers(cid);
   const outbox = useOutbox((s) => s.items);
-  const readCount = useWorkspace((s) => s.readCounts[cid]);
+  const read = useWorkspace((s) => s.reads[cid]);
+  const readCount = read?.readCount;
+  const receipts = useReceipts(cid);
+  const showReceipts = useSession((s) => s.preferences.readReceipts);
   const typers = useTypers(cid, uid);
   const presence = usePresence(peerId);
   const blocked = useBlocked();
@@ -82,6 +88,7 @@ function Thread({ entry }: { entry: Entry }) {
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [panel, setPanel] = useState(false);
   const [searching, setSearching] = useState(false);
+  const [pinnedPreview, setPinnedPreview] = useState<Message | null>(null);
   const [jumpTo, setJumpTo] = useState<{ id: string; at: number } | null>(null);
   const [scrollSignal, setScrollSignal] = useState(0);
   const [atBottom, setAtBottom] = useState(true);
@@ -105,9 +112,15 @@ function Thread({ entry }: { entry: Entry }) {
   const profiles = useProfiles(senderIds);
   const me = members.find((m) => m.uid === uid);
 
-  if (!unreadFrom && me && readCount !== undefined && !history.loading) {
-    setUnreadFrom({ id: firstUnreadId(history.messages, me.lastReadAt, uid, unread) });
+  if (!unreadFrom && read && !history.loading) {
+    setUnreadFrom({ id: firstUnreadId(history.messages, read.lastReadAt, uid, unread) });
   }
+
+  const pinnedIds = useMemo(() => conversation.pins.map((p) => p.messageId), [conversation.pins]);
+  const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds]);
+  const pinned = usePinnedMessages(cid, pinnedIds).filter((m) => !m.deletedAt);
+  const myRole = me?.role ?? 'member';
+  const canPin = conversation.type !== 'group' || canPinMessages(myRole);
 
   useEffect(() => { openedUnread.current ??= unread; }, [unread]);
 
@@ -133,6 +146,17 @@ function Thread({ entry }: { entry: Entry }) {
     return () => clearTimeout(timer);
   }, [ready, atBottom, visible, readCount, conversation.messageCount, conversation.hasPendingWrites, cid, uid]);
 
+  const setPinned = (message: Message, pinnedNow: boolean) =>
+    api('/api/messages/pin', { body: { conversationId: cid, messageId: message.id, pinned: pinnedNow } })
+      .then(() => toast(pinnedNow ? 'Pinned' : 'Unpinned'))
+      .catch((e) => toastError(e));
+
+  // A pinned message may be further back than what is loaded; then it is shown on its own.
+  const showPinned = (message: Message) => {
+    if (messages.some((m) => m.id === message.id)) setJumpTo({ id: message.id, at: Date.now() });
+    else setPinnedPreview(message);
+  };
+
   const clearContext = useCallback(() => { setReplyTo(null); setEditing(null); }, []);
 
   const confirmDelete = async () => {
@@ -156,7 +180,8 @@ function Thread({ entry }: { entry: Entry }) {
     : conversation.type === 'direct' ? 'typing…'
     : typers.length === 1 ? `${displayNameOf(profiles[typers[0]!])} is typing…`
     : `${typers.length} people are typing…`;
-  const subtitle = typingText ?? (conversation.type === 'group'
+  const subtitle = typingText ?? (conversation.type === 'saved' ? 'Only you can see this'
+    : conversation.type === 'group'
     ? `${conversation.memberIds.length} members`
     : online ? 'Online' : presence?.lastSeen ? formatLastSeen(presence.lastSeen) : '');
   const iBlocked = !!peerId && !!blocked?.includes(peerId);
@@ -170,10 +195,13 @@ function Thread({ entry }: { entry: Entry }) {
       <section aria-label={`Conversation with ${title}`} className="panel-chat relative flex min-w-0 flex-1 flex-col overflow-hidden">
         <div ref={topInset} className="absolute inset-x-0 top-0 z-20">
           <ThreadHeader
-            title={title} subtitle={subtitle} typing={!!typingText} avatarUrl={entry.avatarUrl} seed={peerId ?? cid} online={online}
+            title={title} subtitle={subtitle} typing={!!typingText} avatarUrl={entry.avatarUrl} seed={peerId ?? cid} online={online} saved={conversation.type === 'saved'}
             searching={searching} detailsOpen={panel}
             onBack={() => router.push('/chats')} onSearch={() => setSearching((v) => !v)} onDetails={() => setPanel((v) => !v)}
           />
+          {pinned.length > 0 && !searching && (
+            <PinnedBar pinned={pinned} profiles={profiles} canUnpin={canPin && !conversation.locked} onShow={showPinned} onUnpin={(m) => void setPinned(m, false)} />
+          )}
           {searching && <MessageSearch loadSaved={loadSaved} uid={uid} loaded={messages} profiles={profiles} onClose={() => setSearching(false)} onJump={(id) => setJumpTo({ id, at: Date.now() })} />}
         </div>
 
@@ -195,7 +223,8 @@ function Thread({ entry }: { entry: Entry }) {
             loadingMessages
           ) : (
             <MessageList
-              uid={uid} conversation={conversation} messages={messages} members={members} profiles={profiles} typing={typers.length > 0}
+              uid={uid} conversation={conversation} messages={messages} members={members} receipts={receipts} showReceipts={showReceipts}
+              pinnedIds={pinnedSet} canPin={canPin} onPin={(m, on) => void setPinned(m, on)} profiles={profiles} typing={typers.length > 0}
               unreadFrom={unreadFrom?.id ?? null} hasMore={history.hasMore} loadingOlder={history.loadingOlder}
               jumpTo={jumpTo} scrollSignal={scrollSignal} onLoadOlder={() => void history.loadOlder()}
               onBottomChange={setAtBottom}
@@ -228,6 +257,12 @@ function Thread({ entry }: { entry: Entry }) {
       </section>
 
       {panel && <DetailsPanel entry={entry} members={members} profiles={profiles} onClose={() => setPanel(false)} />}
+      {pinnedPreview && (
+        <Dialog open onClose={() => setPinnedPreview(null)} title={`Pinned by ${displayNameOf(profiles[conversation.pins.find((p) => p.messageId === pinnedPreview.id)?.pinnedBy ?? ''])}`}>
+          <p className="mb-2 text-[12.5px] text-faint">{displayNameOf(profiles[pinnedPreview.senderId])}, {new Date(pinnedPreview.createdAt).toLocaleString()}. This message is further back in the conversation than what is loaded.</p>
+          <MessageText text={pinnedPreview.text || pinnedPreview.attachment?.name || ''} />
+        </Dialog>
+      )}
       {forwarding && <ForwardDialog sourceId={cid} message={forwarding} onClose={() => setForwarding(null)} />}
       <ConfirmDialog open={!!deleting} title="Delete message?" confirmLabel="Delete for everyone" loading={deleteBusy}
         onClose={() => setDeleting(null)} onConfirm={() => void confirmDelete()}

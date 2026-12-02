@@ -1,6 +1,7 @@
 'use client';
 
 import { Archive, ArchiveRestore, Bell, BellOff, MailOpen, MessageSquarePlus, MessagesSquare, Pin, PinOff, Search, SquarePen } from 'lucide-react';
+import { Avatar } from '@/components/ui/avatar';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
@@ -18,6 +19,7 @@ import { toastError } from '@/stores/toast';
 import { formatListTime } from '@/utils/format';
 import { ConversationRow } from './conversation-row';
 import { ListFrame, NEW_BUTTON } from './list-frame';
+import { useSavedMessages } from './saved';
 import { loadMoreConversations, useEntries, useWorkspace, type Entry } from './workspace';
 
 const EMPTY: Record<ConversationFilter, string> = {
@@ -36,6 +38,9 @@ export function ConversationList() {
   const [query, setQuery] = useState('');
   const [menu, setMenu] = useState<{ entry: Entry; anchor: Anchor } | null>(null);
   const visible = filterConversations(entries, filter, query) as Entry[];
+  const saved = useSavedMessages();
+  // Until it has been opened once, Saved Messages is offered as a row of its own.
+  const offerSaved = loaded && !error && !saved.exists && filter === 'all' && !query.trim();
   const senders = useProfiles(entries.flatMap((e) => (e.conversation.type === 'group' && e.conversation.lastMessage ? [e.conversation.lastMessage.senderId] : [])));
 
   const items = (e: Entry): MenuItem[] => {
@@ -60,6 +65,16 @@ export function ConversationList() {
         query={query} onQuery={setQuery} filter={filter} onFilter={setFilter}
         action={<Link href="/chats/new" aria-label="New conversation" title="New conversation" className={NEW_BUTTON}><SquarePen className="size-[19px]" strokeWidth={1.75} /></Link>}
       >
+        {offerSaved && (
+          <button type="button" onClick={() => void saved.open()} disabled={saved.opening}
+            className="mb-0.5 flex min-h-[68px] w-full items-center gap-3 rounded-surface px-2.5 py-2.5 text-left transition-colors hover:bg-hover disabled:opacity-60">
+            <Avatar name="Saved Messages" saved />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium">Saved Messages</span>
+              <span className="mt-0.5 block truncate text-[13.5px] text-faint">Notes, links and files, just for you</span>
+            </span>
+          </button>
+        )}
         {!loaded ? <RowSkeletons /> : error ? (
           <EmptyState title="Couldn’t load your chats">Check your connection and reload the page. If this keeps happening, confirm that Firestore rules and indexes are deployed.</EmptyState>
         ) : visible.length === 0 ? (
@@ -96,14 +111,14 @@ function ListRow({ entry, uid, query, selected, senderName, onMenu }: {
   const presence = usePresence(entry.peerId);
   const longPress = useLongPress(onMenu);
   const last = c.lastMessage;
-  const prefix = !last || last.type === 'system' ? '' : last.senderId === uid ? 'You: ' : c.type === 'group' ? `${senderName.split(' ')[0]}: ` : '';
+  const prefix = !last || last.type === 'system' || c.type === 'saved' ? '' : last.senderId === uid ? 'You: ' : c.type === 'group' ? `${senderName.split(' ')[0]}: ` : '';
   return (
     <div {...longPress} style={{ WebkitTouchCallout: 'none' }}>
       <ConversationRow
         href={`/chats/${c.id}`} title={entry.title} seed={entry.peerId ?? c.id} avatarUrl={entry.avatarUrl} query={query}
-        preview={draft?.trim() && !selected ? <><span className="font-medium text-accent-text">Draft: </span>{draft}</> : last ? prefix + last.text : 'No messages yet'}
+        preview={draft?.trim() && !selected ? <><span className="font-medium text-accent-text">Draft: </span>{draft}</> : last ? prefix + last.text : c.type === 'saved' ? 'Notes, links and files, just for you' : 'No messages yet'}
         time={last ? formatListTime(c.lastActivityAt) : ''} unread={selected ? 0 : entry.unread} markedUnread={state.markedUnread}
-        pinned={state.pinned} muted={state.muted} archived={state.archived} online={presence?.online} selected={selected}
+        pinned={state.pinned} muted={state.muted} archived={state.archived} online={presence?.online} saved={c.type === 'saved'} selected={selected}
         onContextMenu={(e) => { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); onMenu(e.clientX || r.left + 60, e.clientY || r.top + 30); }}
       />
     </div>

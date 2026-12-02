@@ -71,7 +71,10 @@ async function say(cid: string, lines: Line[], unreadFor: Record<string, number>
     lastActivityAt: last.at,
   });
   for (const uid of existing.memberIds as string[]) {
-    batch.update(ref.collection('members').doc(uid), { readCount: total - (unreadFor[uid] ?? 0), lastReadAt: last.at });
+    const readCount = total - (unreadFor[uid] ?? 0);
+    batch.set(db.collection('users').doc(uid).collection('readStates').doc(cid), { readCount, lastReadAt: last.at });
+    // Only people who are fully caught up have read the latest message.
+    if (readCount === total) batch.set(ref.collection('receipts').doc(uid), { lastReadAt: last.at });
   }
   await batch.commit();
 }

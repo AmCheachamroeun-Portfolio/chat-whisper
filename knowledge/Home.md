@@ -17,6 +17,8 @@ If the links below look empty, generate the notes first: `node scripts/knowledge
 - [[Data and security rules]]: where data lives and who may touch it
 - [[Presence and typing]]: Realtime Database and the server mirror
 - [[Media]]: photos, files and voice messages through Cloudinary
+- [[Saved messages and pins]]: private notes conversation, pinned messages, shared media
+- [[Privacy and visibility]]: read receipts, online status, search visibility
 - [[Guest demo]]: try the interface without an account
 
 ## Project documentation

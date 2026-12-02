@@ -1,11 +1,12 @@
 /** All Firestore reads and writes for conversations and messages. */
 import {
-  collection, deleteField, doc, getDocFromServer, getDocsFromCache, increment, serverTimestamp,
+  collection, deleteField, doc, getDoc, getDocFromServer, getDocsFromCache, increment, serverTimestamp,
   setDoc, Timestamp, updateDoc, writeBatch, type DocumentSnapshot,
 } from 'firebase/firestore';
+import { useSession } from '@/features/auth/session';
 import { firebase } from '@/lib/firebase/client';
 import type { OutboxItem } from '@/lib/indexeddb/db';
-import type { Conversation, ConversationState, Member, Message } from '@/types/models';
+import type { Conversation, ConversationState, Member, Message, PinRef, Receipt } from '@/types/models';
 import { previewText } from './model';
 
 const millis = (value: unknown): number => (value instanceof Timestamp ? value.toMillis() : 0);
@@ -14,13 +15,22 @@ export const conversationsCol = () => collection(firebase().db, 'conversations')
 export const conversationDoc = (cid: string) => doc(firebase().db, 'conversations', cid);
 export const messagesCol = (cid: string) => collection(firebase().db, 'conversations', cid, 'messages');
 export const membersCol = (cid: string) => collection(firebase().db, 'conversations', cid, 'members');
+export const receiptsCol = (cid: string) => collection(firebase().db, 'conversations', cid, 'receipts');
+export const readStatesCol = (uid: string) => collection(firebase().db, 'users', uid, 'readStates');
 export const newMessageId = (cid: string) => doc(messagesCol(cid)).id;
+
+function toPins(value: unknown): PinRef[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((p) => (p && typeof p.messageId === 'string'
+    ? [{ messageId: p.messageId, pinnedBy: String(p.pinnedBy ?? ''), pinnedAt: millis(p.pinnedAt) }]
+    : []));
+}
 
 export function toConversation(snapshot: DocumentSnapshot): Conversation {
   const d = snapshot.data({ serverTimestamps: 'estimate' })!;
   return {
     id: snapshot.id, type: d.type, memberIds: d.memberIds ?? [], participants: d.participants ?? [],
-    locked: !!d.locked, name: d.name ?? '', description: d.description ?? '', avatarUrl: d.avatarUrl ?? null,
+    locked: !!d.locked, pins: toPins(d.pins), name: d.name ?? '', description: d.description ?? '', avatarUrl: d.avatarUrl ?? null,
     createdBy: d.createdBy, lastActivityAt: millis(d.lastActivityAt), messageCount: d.messageCount ?? 0,
     lastMessage: d.lastMessage ?? null, hasPendingWrites: snapshot.metadata.hasPendingWrites,
   };
@@ -41,14 +51,31 @@ export const cachedMessages = (cid: string) => getDocsFromCache(messagesCol(cid)
 
 export function toMember(snapshot: DocumentSnapshot): Member {
   const d = snapshot.data({ serverTimestamps: 'estimate' })!;
-  return {
-    uid: snapshot.id, role: d.role, joinedAt: millis(d.joinedAt),
-    readCount: d.readCount ?? 0, lastReadAt: millis(d.lastReadAt),
-  };
+  return { uid: snapshot.id, role: d.role, joinedAt: millis(d.joinedAt) };
 }
 
-/** One atomic batch: message, conversation summary and the sender's position (3 writes). */
-export function commitMessage(uid: string, item: OutboxItem, caughtUp: boolean): Promise<void> {
+export function toReceipt(snapshot: DocumentSnapshot): Receipt {
+  return { uid: snapshot.id, lastReadAt: millis(snapshot.data({ serverTimestamps: 'estimate' })?.lastReadAt) };
+}
+
+const sharesReceipts = () => useSession.getState().preferences.readReceipts !== false;
+
+/**
+ * Tells the others in a conversation that you have read it, but only if you chose to.
+ * The database rules refuse the write otherwise; this only avoids a pointless attempt.
+ * A failure is harmless: the next read position change tries again.
+ */
+export function shareReceipt(cid: string, uid: string): Promise<void> {
+  if (!sharesReceipts()) return Promise.resolve();
+  return setDoc(doc(receiptsCol(cid), uid), { lastReadAt: serverTimestamp() }).catch(() => {});
+}
+
+/**
+ * One atomic batch: message, conversation summary, the sender's send time and, when
+ * known, their own read position (4 writes). `caughtUp` is undefined while the
+ * position has not loaded; the message is then sent without touching it.
+ */
+export async function commitMessage(uid: string, item: OutboxItem, caughtUp: boolean | undefined): Promise<void> {
   const batch = writeBatch(firebase().db);
   batch.set(doc(messagesCol(item.conversationId), item.id), {
     senderId: uid, type: item.type, text: item.text, createdAt: serverTimestamp(),
@@ -63,12 +90,17 @@ export function commitMessage(uid: string, item: OutboxItem, caughtUp: boolean):
     lastActivityAt: serverTimestamp(),
     messageCount: increment(1),
   });
-  batch.update(doc(membersCol(item.conversationId), uid), {
-    lastSentAt: serverTimestamp(),
-    lastReadAt: serverTimestamp(),
-    ...(caughtUp ? { readCount: increment(1) } : {}),
-  });
-  return batch.commit();
+  batch.update(doc(membersCol(item.conversationId), uid), { lastSentAt: serverTimestamp() });
+  if (caughtUp !== undefined) {
+    batch.set(
+      doc(readStatesCol(uid), item.conversationId),
+      { lastReadAt: serverTimestamp(), ...(caughtUp ? { readCount: increment(1) } : {}) },
+      { merge: true },
+    );
+  }
+  await batch.commit();
+  // Sending something means you have read everything before it.
+  void shareReceipt(item.conversationId, uid);
 }
 
 export async function messageExists(cid: string, mid: string): Promise<boolean> {
@@ -121,8 +153,38 @@ export async function setReaction(cid: string, mid: string, uid: string, emoji: 
   written(cid, mid);
 }
 
-export const markRead = (cid: string, uid: string, readCount: number) =>
-  updateDoc(doc(membersCol(cid), uid), { readCount, lastReadAt: serverTimestamp() });
+export async function markRead(cid: string, uid: string, readCount: number) {
+  await setDoc(doc(readStatesCol(uid), cid), { readCount, lastReadAt: serverTimestamp() });
+  void shareReceipt(cid, uid);
+}
+
+const migrating = new Set<string>();
+
+/**
+ * Read positions used to live in the member record, which every member can read.
+ * This moves one into the private record the first time it is seen, then clears
+ * the old fields. It runs once per conversation and is safe to repeat.
+ */
+export async function migrateReadState(uid: string, conversation: Pick<Conversation, 'id' | 'messageCount'>) {
+  const key = `${uid}/${conversation.id}`;
+  if (migrating.has(key)) return;
+  migrating.add(key);
+  try {
+    // A conversation created moments ago may have its record on the way already.
+    if ((await getDoc(doc(readStatesCol(uid), conversation.id))).exists()) return;
+    const memberRef = doc(membersCol(conversation.id), uid);
+    const legacy = (await getDoc(memberRef)).data();
+    const readCount = Math.min(typeof legacy?.readCount === 'number' ? legacy.readCount : conversation.messageCount, conversation.messageCount);
+    const batch = writeBatch(firebase().db);
+    batch.set(doc(readStatesCol(uid), conversation.id), { readCount, lastReadAt: serverTimestamp() });
+    if (legacy && ('readCount' in legacy || 'lastReadAt' in legacy)) {
+      batch.update(memberRef, { readCount: deleteField(), lastReadAt: deleteField() });
+    }
+    await batch.commit();
+  } catch {
+    migrating.delete(key); // tried again next time the list loads
+  }
+}
 
 export const setConversationState = (uid: string, cid: string, patch: Partial<ConversationState>) =>
   setDoc(doc(firebase().db, 'users', uid, 'conversationStates', cid), patch, { merge: true });

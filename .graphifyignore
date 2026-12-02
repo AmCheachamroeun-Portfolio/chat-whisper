@@ -15,6 +15,11 @@
 *.p12
 *.pfx
 
+# Local deployment and report folders
+.vercel/
+blob-report/
+Claude outputs/
+
 # Logs and emulator data (may contain tokens or user data)
 *.log
 .firebase/

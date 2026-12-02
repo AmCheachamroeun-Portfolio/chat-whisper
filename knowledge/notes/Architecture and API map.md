@@ -31,6 +31,9 @@ One Next.js app. The browser reads and does everyday writes directly against Fir
 | [[features · conversations · details-panel.tsx\|details-panel]] | `POST /api/groups/{conversationId}` | [[app · api · groups · conversationId · route.ts\|route]] | [[server · services · groups.ts\|groups]] |
 | [[features · chat · chat-view.tsx\|chat-view]] | `POST /api/messages/delete` | [[app · api · messages · delete · route.ts\|route]] | [[server · services · messages.ts\|messages]] |
 | [[features · chat · forward-dialog.tsx\|forward-dialog]] | `POST /api/messages/forward` | [[app · api · messages · forward · route.ts\|route]] | [[server · services · messages.ts\|messages]] |
+| [[features · chat · chat-view.tsx\|chat-view]] | `POST /api/messages/pin` | [[app · api · messages · pin · route.ts\|route]] | [[server · services · messages.ts\|messages]] |
+| [[features · conversations · saved.ts\|saved]] | `POST /api/conversations/saved` | [[app · api · conversations · saved · route.ts\|route]] | [[server · services · conversations.ts\|conversations]] |
+| [[features · media · media-url.ts\|media-url]] | `GET /api/media/{mediaId}/thumbnail` | [[app · api · media · mediaId · thumbnail · route.ts\|route]] | [[server · services · media.ts\|media]] |
 | [[features · media · upload.ts\|upload]] | `POST /api/media/sign` | [[app · api · media · sign · route.ts\|route]] | [[server · services · media.ts\|media]] |
 | [[features · media · upload.ts\|upload]] | `POST /api/media/complete` | [[app · api · media · complete · route.ts\|route]] | [[server · services · media.ts\|media]] |
 | [[features · media · media-url.ts\|media-url]] | `GET /api/media/{mediaId}` | [[app · api · media · mediaId · route.ts\|route]] | [[server · services · media.ts\|media]] |

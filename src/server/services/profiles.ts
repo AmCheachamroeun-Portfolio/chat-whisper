@@ -30,6 +30,8 @@ export async function createProfile(uid: string, email: string, input: z.output<
       bio: input.bio,
       avatarUrl: null,
       avatarMediaId: null,
+      // People can find you by username unless you turn this off in Settings.
+      discoverable: true,
       createdAt: FieldValue.serverTimestamp(),
     });
     // Email lives only in the private document.

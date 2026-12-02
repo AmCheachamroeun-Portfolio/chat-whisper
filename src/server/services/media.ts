@@ -124,13 +124,52 @@ export async function completeUpload(uid: string, mediaId: string) {
   };
 }
 
-/** Returns a short-lived download URL after checking the caller is still a member. */
-export async function accessMedia(uid: string, mediaId: string, download: boolean) {
+/** An attachment the caller may open: it must be ready and the caller must still be a member. */
+async function readableAttachment(uid: string, mediaId: string): Promise<DocumentData> {
   const record = (await media().doc(mediaId).get()).data();
   if (!record || record.status !== 'ready' || record.purpose !== 'attachment') throw notFound();
   const conversation = await adminDb().collection('conversations').doc(record.conversationId).get();
   // Same response for "missing" and "not yours", so IDs cannot be probed.
   if (!conversation.data()?.memberIds.includes(uid)) throw notFound();
+  return record;
+}
+
+const THUMBNAIL_EDGE = 256;
+const THUMBNAIL_MAX_BYTES = 256 * 1024;
+
+/**
+ * A small picture for lists of photos. It is fetched here with a signed link that
+ * never leaves the server, and sent on only after the same membership check as any
+ * other file, so a thumbnail is never reachable through a long-lived link.
+ */
+export async function thumbnailMedia(uid: string, mediaId: string): Promise<Response> {
+  const record = await readableAttachment(uid, mediaId);
+  if (record.kind !== 'image') throw notFound();
+  const { sdk } = cloudinaryClient();
+  const source = sdk.url(record.publicId as string, {
+    resource_type: 'image',
+    type: record.deliveryType,
+    sign_url: true,
+    secure: true,
+    format: 'jpg',
+    transformation: [{ width: THUMBNAIL_EDGE, height: THUMBNAIL_EDGE, crop: 'fill', gravity: 'auto', quality: 'auto' }],
+  });
+  let upstream: Response;
+  try {
+    upstream = await fetch(source, { signal: AbortSignal.timeout(8000) });
+  } catch {
+    throw new ApiError(502, 'The preview could not be loaded.', 'preview_unavailable');
+  }
+  const bytes = upstream.ok ? await upstream.arrayBuffer() : null;
+  if (!bytes || bytes.byteLength > THUMBNAIL_MAX_BYTES) {
+    throw new ApiError(502, 'The preview could not be loaded.', 'preview_unavailable');
+  }
+  return new Response(bytes, { headers: { 'Content-Type': 'image/jpeg', 'X-Content-Type-Options': 'nosniff' } });
+}
+
+/** Returns a short-lived download URL after checking the caller is still a member. */
+export async function accessMedia(uid: string, mediaId: string, download: boolean) {
+  const record = await readableAttachment(uid, mediaId);
 
   const { sdk } = cloudinaryClient();
   const expiresAt = Math.floor(Date.now() / 1000) + DOWNLOAD_TTL_SECONDS;
@@ -151,6 +190,20 @@ export async function releaseMedia(mediaId: string): Promise<void> {
   await ref.delete();
   const others = await media().where('publicId', '==', record.publicId).limit(1).get();
   if (others.empty) await destroyAsset(record);
+}
+
+/**
+ * Called when a whole conversation is being deleted, so its files do not outlive it.
+ * Only records that belong to that conversation are touched, and a file that another
+ * conversation still uses (a forwarded copy) is kept.
+ */
+export async function releaseConversationMedia(cid: string): Promise<void> {
+  for (let round = 0; round < 40; round += 1) {
+    const batch = await media().where('conversationId', '==', cid).limit(50).get();
+    if (batch.empty) return;
+    for (const doc of batch.docs) await releaseMedia(doc.id);
+    if (batch.size < 50) return;
+  }
 }
 
 /** Resolves a completed avatar upload to its public URL. */

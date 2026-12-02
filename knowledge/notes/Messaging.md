@@ -7,7 +7,7 @@ One-to-one and group conversations. Background: [[docs · ARCHITECTURE]], [[docs
 1. [[features · chat · composer.tsx|composer]] hands the message to [[features · chat · use-composer-driver.ts|use-composer-driver]], which calls `enqueue` in [[features · chat · outbox.ts|outbox]]. The composer itself knows nothing about Firebase ([[features · chat · composer-driver.ts|composer-driver]]), so the [[Guest demo]] reuses it.
 2. The item is saved on the device ([[lib · indexeddb · db.ts|db.ts]]) and shown as sending.
 3. `flush` sends one at a time, 350 ms apart, under a browser lock so tabs do not double-send.
-4. `commitMessage` in [[features · chat · repository.ts|repository]] writes one batch: message, conversation summary, sender's member record.
+4. `commitMessage` in [[features · chat · repository.ts|repository]] writes one batch: message, conversation summary, the sender's send time and (when known) their own read position. A read receipt is shared afterwards if read receipts are on.
 5. `firestore.rules` checks the batch as a whole. A failed send stays in the outbox with retry and discard.
 
 ## Receiving and read state
@@ -15,7 +15,8 @@ One-to-one and group conversations. Background: [[docs · ARCHITECTURE]], [[docs
 - [[features · conversations · workspace.ts|workspace]] listens to the conversation list, your per-conversation settings and your read positions.
 - [[features · chat · use-messages.ts|use-messages]] supplies messages for the open chat (live window of 30 growing to 120, then older pages), shown by [[features · chat · message-list.tsx|message-list]] inside [[features · chat · chat-view.tsx|chat-view]], under [[features · chat · thread-header.tsx|thread-header]].
 - Pinned and opened conversations outside the loaded list get their own listener in the workspace.
-- Unread = conversation `messageCount` minus the member's `readCount` (`markRead` in the repository).
+- Unread = conversation `messageCount` minus your private `readCount` in `users/{uid}/readStates` (`markRead` in the repository). Others only see a separate receipt time, written only while read receipts are on. Older positions in the member record are moved by `migrateReadState`. See [[Privacy and visibility]].
+- Pins, Saved Messages and shared media: [[Saved messages and pins]].
 
 ## Changing messages
 
@@ -24,6 +25,7 @@ One-to-one and group conversations. Background: [[docs · ARCHITECTURE]], [[docs
 | Edit, react | Direct Firestore write (`editMessage`, `setReaction`) |
 | Delete | Server: [[server · services · messages.ts|messages service]]. Soft delete, quoted copies in replies are scrubbed, then the file is released |
 | Forward | Server: same service, so both memberships are checked |
+| Pin, unpin | Server: `setPinned` in the same service; messages stay in place and only IDs are stored |
 
 ## Groups
 
@@ -34,6 +36,6 @@ One-to-one and group conversations. Background: [[docs · ARCHITECTURE]], [[docs
 
 ## Tests
 
-[[tests · unit · outbox.test.ts]], [[tests · unit · messages.test.ts]], [[tests · unit · permissions.test.ts]], [[tests · e2e · messaging.spec.ts]]
+[[tests · unit · outbox.test.ts]], [[tests · unit · messages.test.ts]], [[tests · unit · permissions.test.ts]], [[tests · unit · pins-and-saved.test.ts]], [[tests · e2e · messaging.spec.ts]]
 
 Related: [[Data and security rules]], [[Media]], [[Presence and typing]], [[Guest demo]]

@@ -1,6 +1,5 @@
 'use client';
 
-import { getDocs, limit, orderBy, query, where } from 'firebase/firestore';
 import {
   Archive, ArchiveRestore, Ban, BellOff, Bell, Crown, LogOut, MailOpen, MoreHorizontal, Pin, PinOff,
   Shield, ShieldOff, UserMinus, UserPlus, X,
@@ -12,23 +11,22 @@ import { Button, IconButton } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { TextArea, TextField } from '@/components/ui/field';
 import { ContextMenu, type Anchor, type MenuItem } from '@/components/ui/menu';
-import { Spinner } from '@/components/ui/spinner';
 import { useUid } from '@/features/auth/session';
-import { setConversationState, messagesCol, toMessage } from '@/features/chat/repository';
+import { setConversationState } from '@/features/chat/repository';
 import { useBlocked, useContacts, usePersonActions } from '@/features/contacts/hooks';
 import { PersonRow } from '@/features/contacts/person-row';
 import { MemberPicker } from '@/features/groups/member-picker';
 import { canAddMembers, canEditGroup, canRemoveMember, canSetRole, canTransferOwnership } from '@/features/groups/permissions';
 import { AvatarUpload } from '@/features/media/avatar-upload';
-import { FileAttachment, ImageAttachment, ImageViewer } from '@/features/media/message-media';
 import { loadProfile } from '@/features/profile/profiles';
 import { usePresence } from '@/features/presence/presence';
 import { LIMITS } from '@/lib/constants';
 import type { GroupAction } from '@/lib/validation/schemas';
 import { api } from '@/services/api';
 import { toast, toastError } from '@/stores/toast';
-import type { Attachment, Member, PublicProfile } from '@/types/models';
+import type { Member, PublicProfile } from '@/types/models';
 import { cn } from '@/utils/cn';
+import { SharedMedia } from './shared-media';
 import type { Entry } from './workspace';
 
 const Section = ({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) => (
@@ -85,9 +83,10 @@ export function DetailsPanel({ entry, members, profiles, onClose }: {
       </div>
       <div className="scroll-area pb-safe flex-1">
         <div className="flex flex-col items-center px-5 pt-3 pb-6 text-center">
-          <Avatar name={title} src={entry.avatarUrl} seed={peerId ?? cid} size={92} />
+          <Avatar name={title} src={entry.avatarUrl} seed={peerId ?? cid} size={92} saved={conversation.type === 'saved'} />
           <p className="mt-3 max-w-full text-[19px] font-semibold [overflow-wrap:anywhere]">{title}</p>
           {profile && <p className="text-[13.5px] text-faint">@{profile.username}</p>}
+          {conversation.type === 'saved' && <p className="mt-1 max-w-64 text-[13.5px] text-faint">A private place for notes, links and files. Forward any message here to keep it. Only you can open it.</p>}
           {(profile?.bio || conversation.description) && (
             <p className="mt-2 max-w-full text-[14px] whitespace-pre-wrap text-muted [overflow-wrap:anywhere]">{profile?.bio || conversation.description}</p>
           )}
@@ -107,9 +106,9 @@ export function DetailsPanel({ entry, members, profiles, onClose }: {
           <MemberSection cid={cid} members={members} profiles={profiles} myRole={myRole} onAction={group} onConfirm={setConfirm} />
         )}
 
-        <SharedMedia cid={cid} />
+        <Section title="Shared"><SharedMedia cid={cid} /></Section>
 
-        <Section title={conversation.type === 'group' ? 'Membership' : 'Privacy'}>
+        {conversation.type !== 'saved' && <Section title={conversation.type === 'group' ? 'Membership' : 'Privacy'}>
           {conversation.type === 'group' ? (
             <>
               <Row icon={LogOut} danger label="Leave group" onClick={() => setConfirm({
@@ -135,7 +134,7 @@ export function DetailsPanel({ entry, members, profiles, onClose }: {
                   })} />}
             </>
           ) : <p className="text-[13.5px] text-faint">This account no longer exists.</p>}
-        </Section>
+        </Section>}
       </div>
 
       <ConfirmDialog open={!!confirm} title={confirm?.title ?? ''} body={confirm?.body} confirmLabel={confirm?.label ?? ''} loading={busy}
@@ -250,49 +249,6 @@ function MemberSection({ cid, members, profiles, myRole, onAction, onConfirm }: 
         })}
       </ul>
       {menu && <ContextMenu anchor={menu.anchor} items={menu.items} label="Manage member" onClose={() => setMenu(null)} />}
-    </Section>
-  );
-}
-
-const SHARED_PAGE = 24;
-
-/** Queried only when opened, so details cost nothing until someone looks. */
-function SharedMedia({ cid }: { cid: string }) {
-  const [tab, setTab] = useState<'image' | 'file' | null>(null);
-  const [data, setData] = useState<Partial<Record<'image' | 'file', Attachment[]>>>({});
-  const [failed, setFailed] = useState(false);
-  const [viewer, setViewer] = useState<string | null>(null);
-  const items = tab ? data[tab] : undefined;
-
-  useEffect(() => {
-    if (!tab || data[tab]) return;
-    getDocs(query(messagesCol(cid), where('type', '==', tab), orderBy('createdAt', 'desc'), limit(SHARED_PAGE))).then(
-      (s) => setData((d) => ({ ...d, [tab]: s.docs.map(toMessage).flatMap((m) => m.attachment ?? []) })),
-      () => setFailed(true),
-    );
-  }, [tab, cid, data]);
-
-  return (
-    <Section title="Shared">
-      <div className="my-1.5 flex gap-1 rounded-full bg-raised p-1" role="group" aria-label="Shared items">
-        {([['image', 'Photos'], ['file', 'Files']] as const).map(([key, label]) => (
-          <button key={key} type="button" aria-pressed={tab === key} onClick={() => { setFailed(false); setTab(tab === key ? null : key); }}
-            className={cn('h-8 flex-1 rounded-full text-[13.5px] font-medium', tab === key ? 'bg-surface text-ink shadow-bubble' : 'text-muted')}>{label}</button>
-        ))}
-      </div>
-      {tab && (
-        <div className="mt-2.5 mb-1.5">
-          {failed ? <p role="alert" className="text-[13.5px] text-danger">Couldn’t load shared items.</p>
-            : !items ? <div className="flex justify-center py-4"><Spinner label="Loading" /></div>
-            : items.length === 0 ? <p className="py-3 text-center text-[13.5px] text-faint">No {tab === 'image' ? 'photos' : 'files'} shared yet.</p>
-            : tab === 'image' ? (
-              <div className="grid grid-cols-3 gap-1">
-                {items.map((a) => <ImageAttachment key={a.mediaId} attachment={a} onOpen={() => setViewer(a.mediaId)} className="relative block aspect-square overflow-hidden rounded-[10px] bg-raised" />)}
-              </div>
-            ) : <div className="space-y-1.5">{items.map((a) => <FileAttachment key={a.mediaId} attachment={a} />)}</div>}
-        </div>
-      )}
-      {viewer && <ImageViewer items={data.image ?? []} startId={viewer} onClose={() => setViewer(null)} />}
     </Section>
   );
 }

@@ -19,6 +19,8 @@ export const LIMITS = {
   avatarBytes: 4 * 1024 * 1024,
   imageMaxEdge: 1920,
   forwardTargets: 5,
+  pins: 5,
+  sharedPage: 24,
 } as const;
 
 /** Shown wherever the words of a deleted message used to be. */
@@ -48,11 +50,15 @@ export const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'] as c
 export const DEFAULT_PREFERENCES = {
   showOnline: true,
   showLastSeen: true,
+  readReceipts: true,
   inAppAlerts: true,
   browserNotifications: false,
   messagePreviews: true,
   autoLoadImages: true,
   enterToSend: true,
 } as const;
+
+export const SAVED_NAME = 'Saved Messages';
+export const savedConversationId = (uid: string): string => `s_${uid}`;
 
 export const directConversationId = (a: string, b: string): string => `d_${[a, b].sort().join('_')}`;

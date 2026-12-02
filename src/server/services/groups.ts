@@ -10,9 +10,10 @@ import type { GroupRole } from '@/types/models';
 import { ApiError, forbidden, notFound } from '../errors';
 import { adminDb } from '../firebase-admin';
 import { drainMirrorRepairs, syncMembership } from '../mirror';
-import { avatarUrlFor, releaseMedia } from './media';
+import { avatarUrlFor, releaseConversationMedia, releaseMedia } from './media';
 import {
-  advanceIfCaughtUp, blockRef, conversationRef, newConversation, newMember, notify, profileRef, writeSystemMessages,
+  advanceIfCaughtUp, blockRef, conversationRef, newConversation, newMember, newReadState, notify, profileRef, readStateRef,
+  writeSystemMessages,
 } from './shared';
 
 /** Every invitee must exist, and neither side may have blocked the other. */
@@ -49,9 +50,11 @@ export async function createGroup(uid: string, input: z.output<typeof createGrou
       ...summary,
       messageCount: 1,
     });
-    tx.create(ref.collection('members').doc(uid), newMember(uid, 'owner', 1));
+    tx.create(ref.collection('members').doc(uid), newMember(uid, 'owner'));
+    tx.create(readStateRef(uid, ref.id), newReadState(1));
     for (const { uid: id } of invitees) {
-      tx.create(ref.collection('members').doc(id), newMember(id, 'member', 0));
+      tx.create(ref.collection('members').doc(id), newMember(id, 'member'));
+      tx.create(readStateRef(id, ref.id), newReadState(0));
       notify(tx, id, { type: 'group_added', conversationId: ref.id, conversationName: input.name, actorId: uid });
     }
   });
@@ -72,7 +75,7 @@ export async function groupAction(uid: string, cid: string, action: GroupAction)
       : null;
 
   const result = await adminDb().runTransaction(async (tx) => {
-    const [conversationSnap, actorSnap] = await tx.getAll(ref, members.doc(uid));
+    const [conversationSnap, actorSnap, actorRead] = await tx.getAll(ref, members.doc(uid), readStateRef(uid, cid));
     const conversation = conversationSnap!.data();
     const actorRole = actorSnap!.data()?.role as GroupRole | undefined;
     if (!conversation || conversation.type !== 'group' || !actorRole) throw notFound('Group not found.');
@@ -85,10 +88,14 @@ export async function groupAction(uid: string, cid: string, action: GroupAction)
 
     // Someone who had read everything has also "read" the notices their own action writes.
     const seenByActor = (count: number) =>
-      advanceIfCaughtUp(tx, members.doc(uid), actorSnap!.data(), conversation.messageCount as number, count);
+      advanceIfCaughtUp(
+        tx, readStateRef(uid, cid), actorRead!.data(), actorSnap!.data(), conversation.messageCount as number, count,
+      );
 
     const removeUser = (id: string) => {
       tx.delete(members.doc(id));
+      tx.delete(readStateRef(id, cid));
+      tx.delete(ref.collection('receipts').doc(id));
       tx.delete(adminDb().collection('users').doc(id).collection('conversationStates').doc(cid));
     };
 
@@ -124,7 +131,9 @@ export async function groupAction(uid: string, cid: string, action: GroupAction)
         tx.update(ref, { memberIds: after, ...summary });
         seenByActor(added.length);
         for (const i of added) {
-          tx.set(members.doc(i.uid), newMember(i.uid, 'member', (conversation.messageCount as number) ?? 0));
+          tx.set(members.doc(i.uid), newMember(i.uid, 'member'));
+          // New members start at the end: earlier messages are not "unread" for them.
+          tx.set(readStateRef(i.uid, cid), newReadState((conversation.messageCount as number) ?? 0));
           notify(tx, i.uid, { type: 'group_added', ...group });
         }
         return { before, after };
@@ -191,5 +200,8 @@ export async function groupAction(uid: string, cid: string, action: GroupAction)
   if (result.before.join() !== result.after.join()) await syncMembership(cid, result.before, result.after);
   await drainMirrorRepairs();
   if ('release' in result && result.release) await releaseMedia(result.release);
-  if ('purge' in result && result.purge) await adminDb().recursiveDelete(ref);
+  if ('purge' in result && result.purge) {
+    await releaseConversationMedia(cid);
+    await adminDb().recursiveDelete(ref);
+  }
 }

@@ -13,18 +13,42 @@ export interface Segment {
 
 /** Splits text around case-insensitive matches of query, for highlighting without innerHTML. */
 export function highlightSegments(text: string, query: string): Segment[] {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return [{ text, match: false }];
-  const haystack = text.toLowerCase();
-  const segments: Segment[] = [];
-  let from = 0;
-  for (let at = haystack.indexOf(needle); at !== -1; at = haystack.indexOf(needle, from)) {
-    if (at > from) segments.push({ text: text.slice(from, at), match: false });
-    segments.push({ text: text.slice(at, at + needle.length), match: true });
-    from = at + needle.length;
+  const words = [...new Set(foldChar(query).folded.split(/\s+/).filter(Boolean))];
+  if (!words.length) return [{ text, match: false }];
+  // Search a folded copy, keeping each folded position's place in the original so accents survive.
+  const { folded, origin } = foldChar(text);
+  const marked = new Array<boolean>(text.length).fill(false);
+  for (const word of words) {
+    for (let at = folded.indexOf(word); at !== -1; at = folded.indexOf(word, at + word.length)) {
+      const from = origin[at]!;
+      const to = origin[at + word.length - 1]! + 1;
+      for (let i = from; i < to; i += 1) marked[i] = true;
+    }
   }
-  if (from < text.length) segments.push({ text: text.slice(from), match: false });
-  return segments;
+  const segments: Segment[] = [];
+  let start = 0;
+  for (let i = 1; i <= text.length; i += 1) {
+    if (i === text.length || marked[i] !== marked[start]) {
+      segments.push({ text: text.slice(start, i), match: marked[start]! });
+      start = i;
+    }
+  }
+  return segments.length ? segments : [{ text, match: false }];
+}
+
+/** Lowercases and drops Latin accents, remembering which original character each result came from. */
+function foldChar(text: string): { folded: string; origin: number[] } {
+  let folded = '';
+  const origin: number[] = [];
+  for (let i = 0; i < text.length; ) {
+    const point = text.codePointAt(i)!;
+    const width = point > 0xffff ? 2 : 1;
+    const piece = text.slice(i, i + width).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    for (let k = 0; k < piece.length; k += 1) origin.push(i + Math.min(k, width - 1));
+    folded += piece;
+    i += width;
+  }
+  return { folded, origin };
 }
 
 export type LinkSegment = { text: string; href: string | null };

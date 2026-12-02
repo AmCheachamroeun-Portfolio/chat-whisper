@@ -11,6 +11,7 @@ export const canTransferOwnership = (actor: GroupRole, target: GroupRole): boole
   actor === 'owner' && target !== 'owner';
 export const canRemoveMember = (actor: GroupRole, target: GroupRole): boolean =>
   (actor === 'owner' && target !== 'owner') || (actor === 'admin' && target === 'member');
+export const canPinMessages = (actor: GroupRole): boolean => isManager(actor);
 export const canModerateMessage = (actor: GroupRole, sender: GroupRole | null): boolean =>
   actor === 'owner' || (actor === 'admin' && sender !== 'owner' && sender !== 'admin');
 

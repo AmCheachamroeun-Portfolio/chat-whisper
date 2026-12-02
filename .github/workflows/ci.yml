@@ -1,0 +1,90 @@
+name: CI
+
+# Runs on every pull request and on pushes to main. Nothing here deploys anything or
+# touches a real Firebase or Cloudinary project: the build uses placeholder settings
+# and the emulator job uses Firebase's reserved "demo-" project.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Lint, types, unit tests, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - name: Production build
+        run: npm run build
+        env:
+          # Placeholders only. The app builds in its "not configured" state without real services.
+          NEXT_PUBLIC_APP_URL: http://localhost:3000
+
+  e2e-public:
+    name: Browser tests (public pages and guest demo)
+    runs-on: ubuntu-latest
+    needs: check
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test
+        env:
+          CI: true
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-traces
+          path: test-results/
+          retention-days: 7
+
+  emulator:
+    name: Security rules, services and messaging (Firebase emulators)
+    runs-on: ubuntu-latest
+    needs: check
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Firestore and Realtime Database rules, plus server services
+        run: npm run test:rules
+      - name: Sign-in and messaging end to end
+        run: npm run test:e2e:emulator
+        env:
+          CI: true
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: emulator-traces
+          path: test-results/
+          retention-days: 7

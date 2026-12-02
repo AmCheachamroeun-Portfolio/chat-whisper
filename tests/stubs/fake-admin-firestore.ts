@@ -66,29 +66,28 @@ function docRef(path: string): Ref {
   };
 }
 
-type Query = { get: () => Promise<{ docs: Snapshot[]; size: number }> };
+interface Query {
+  get: () => Promise<{ docs: Snapshot[]; size: number; empty: boolean }>;
+  where: (field: string, op: '==', value: unknown) => Query;
+  limit: (count: number) => Query;
+}
 
 interface Collection extends Query {
   doc: (id?: string) => Ref;
-  where: (field: string, op: '==', value: unknown) => Query;
-  limit: (count: number) => Query;
 }
 
 function collectionRef(path: string): Collection {
   const children = () => [...documents.keys()]
     .filter((key) => key.startsWith(`${path}/`) && !key.slice(path.length + 1).includes('/'));
-  const query = (filter: (data: Data) => boolean): Query => ({
+  const query = (filter: (data: Data) => boolean, max = Infinity): Query => ({
     get: async () => {
-      const docs = await Promise.all(children().filter((k) => filter(documents.get(k)!)).map((k) => docRef(k).get()));
-      return { docs, size: docs.length };
+      const docs = await Promise.all(children().filter((k) => filter(documents.get(k)!)).slice(0, max).map((k) => docRef(k).get()));
+      return { docs, size: docs.length, empty: docs.length === 0 };
     },
+    where: (field: string, _op: '==', value: unknown) => query((data) => filter(data) && read(data, field) === value, max),
+    limit: (count: number) => query(filter, count),
   });
-  return {
-    doc: (id?: string) => docRef(`${path}/${id ?? `generated-${(generated += 1)}`}`),
-    where: (field: string, _op: '==', value: unknown) => query((data) => read(data, field) === value),
-    limit: () => query(() => true),
-    ...query(() => true),
-  };
+  return { doc: (id?: string) => docRef(`${path}/${id ?? `generated-${(generated += 1)}`}`), ...query(() => true) };
 }
 
 function writer() {

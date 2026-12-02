@@ -199,14 +199,14 @@
   /* Own messages restate the palette, so quotes, files and players inside stay legible. */
   .bubble-own {
     --ink: #ffffff;
-    --muted: rgb(255 255 255 / 0.93);
+    --muted: rgb(255 255 255 / 0.96);
     --faint: rgb(255 255 255 / 0.85);
     --accent: #ffffff;
     --accent-ink: var(--own);
     --accent-text: #ffffff;
     --accent-soft: rgb(255 255 255 / 0.2);
-    --canvas: rgb(255 255 255 / 0.15);
-    --raised: rgb(255 255 255 / 0.15);
+    --canvas: rgb(255 255 255 / 0.1);
+    --raised: rgb(255 255 255 / 0.1);
     --line-strong: rgb(255 255 255 / 0.42);
     --danger: #ffffff;
     background: var(--own);

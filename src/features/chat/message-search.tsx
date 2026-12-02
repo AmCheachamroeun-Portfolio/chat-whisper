@@ -8,7 +8,7 @@ import type { Message, PublicProfile } from '@/types/models';
 import { cn } from '@/utils/cn';
 import { formatDayLabel, formatTime } from '@/utils/format';
 import { MessageText } from './message-bubble';
-import { mergeMessages } from './model';
+import { matchesSearch, mergeMessages } from './model';
 
 type Filter = 'all' | 'media' | 'links';
 
@@ -31,15 +31,15 @@ export function MessageSearch({ loadSaved, loaded, profiles, uid, onJump, onClos
   }, [loadSaved]);
 
   const results = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (!needle && filter === 'all') return [];
-    return mergeMessages(cached, loaded)
+    const needle = query.trim();
+    if (!needle && filter === 'all') return { shown: [], total: 0 };
+    const found = mergeMessages(cached, loaded)
       .filter((m) => m.type !== 'system' && m.deletedAt === null)
       .filter((m) => filter !== 'media' || m.attachment)
       .filter((m) => filter !== 'links' || /https?:\/\//i.test(m.text))
-      .filter((m) => `${m.text} ${m.attachment?.name ?? ''}`.toLowerCase().includes(needle))
-      .reverse()
-      .slice(0, 50);
+      .filter((m) => matchesSearch(`${m.text} ${m.attachment?.name ?? ''}`, needle))
+      .reverse();
+    return { shown: found.slice(0, 50), total: found.length };
   }, [cached, loaded, query, filter]);
 
   const loadedIds = useMemo(() => new Set(loaded.map((m) => m.id)), [loaded]);
@@ -58,11 +58,11 @@ export function MessageSearch({ loadSaved, loaded, profiles, uid, onJump, onClos
       </div>
       {(query.trim() || filter !== 'all') && (
         <div className="scroll-area max-h-[min(16rem,40dvh)] border-t border-line">
-          {results.length === 0 ? (
+          {results.shown.length === 0 ? (
             <p className="px-4 py-5 text-center text-[13.5px] text-faint">Nothing found in messages saved on this device. Scroll up to load older history, then search again.</p>
           ) : (
             <ul aria-label="Search results">
-              {results.map((m) => (
+              {results.shown.map((m) => (
                 <li key={m.id}>
                   <button type="button" disabled={!loadedIds.has(m.id)} onClick={() => onJump(m.id)} className="block w-full px-4 py-2 text-left text-[13.5px] hover:bg-hover disabled:cursor-default">
                     <span className="flex justify-between gap-3 text-[12px] text-faint">
@@ -75,6 +75,7 @@ export function MessageSearch({ loadSaved, loaded, profiles, uid, onJump, onClos
               ))}
             </ul>
           )}
+          {results.total > results.shown.length && <p className="border-t border-line px-4 py-2 text-center text-[12.5px] text-faint">Showing the newest {results.shown.length} of {results.total}. Add a word to narrow it down.</p>}
         </div>
       )}
     </div>

@@ -109,7 +109,7 @@ export function DemoApp() {
             {open ? (
               <DemoThread
                 key={open.conversation.id} chat={open} actions={actions}
-                initialUnread={firstUnreadId(open.messages, open.members.find((m) => m.uid === DEMO_UID)!.lastReadAt, DEMO_UID, open.unread)}
+                initialUnread={firstUnreadId(open.messages, open.reads.find((r) => r.uid === DEMO_UID)!.lastReadAt, DEMO_UID, open.unread)}
                 onBack={() => setOpenId(null)} onDelete={(message) => setRemoving({ chatId: open.conversation.id, message })}
               />
             ) : (

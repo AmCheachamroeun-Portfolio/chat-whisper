@@ -4,6 +4,7 @@ import { onIdTokenChanged } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { useEffect } from 'react';
 import { stopOutbox } from '@/features/chat/outbox';
+import { api } from '@/services/api';
 import { toProfile } from '@/features/profile/profiles';
 import { DEFAULT_PREFERENCES } from '@/lib/constants';
 import { isFirebaseConfigured } from '@/lib/env/client';
@@ -17,6 +18,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!isFirebaseConfigured) return;
     let stopDocs: Array<() => void> = [];
     let watching: string | null = null;
+    let backfilling = false;
     const stop = () => { stopDocs.forEach((u) => u()); stopDocs = []; watching = null; };
 
     const unsubscribe = onIdTokenChanged(auth(), async (user) => {
@@ -53,7 +55,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           { includeMetadataChanges: true },
           (snapshot) => {
             if (useSession.getState().closing) return;
-            if (snapshot.exists()) useSession.setState({ status: 'ready', profile: toProfile(user.uid, snapshot.data()) });
+            if (snapshot.exists()) {
+              const profile = toProfile(user.uid, snapshot.data());
+              useSession.setState({ status: 'ready', profile });
+              // Profiles made before the search setting existed are opted in once, as they were before.
+              if (profile.discoverable === undefined && !snapshot.metadata.fromCache && !backfilling) {
+                backfilling = true;
+                api('/api/profile', { method: 'PATCH', body: { discoverable: true } }).catch(() => { backfilling = false; });
+              }
+            }
             // A cache miss is not proof the profile does not exist.
             else if (!snapshot.metadata.fromCache) useSession.setState({ status: 'onboarding', profile: null });
           },

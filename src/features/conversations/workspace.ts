@@ -1,22 +1,25 @@
 'use client';
 
-import { collection, collectionGroup, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore';
+import { collection, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore';
 import { useEffect, useMemo, useRef } from 'react';
 import { create } from 'zustand';
-import { conversationDoc, conversationsCol, toConversation } from '@/features/chat/repository';
+import { conversationDoc, conversationsCol, migrateReadState, readStatesCol, toConversation } from '@/features/chat/repository';
 import { unreadCount, type ListEntry } from '@/features/chat/model';
 import { displayNameOf, useProfiles } from '@/features/profile/profiles';
 import { useUid } from '@/features/auth/session';
 import { LIMITS } from '@/lib/constants';
 import { firebase } from '@/lib/firebase/client';
-import type { Conversation, ConversationState } from '@/types/models';
+import type { Conversation, ConversationState, ReadState } from '@/types/models';
 
 const EMPTY_STATE: ConversationState = { pinned: false, muted: false, archived: false, markedUnread: false };
 
 interface Workspace {
   conversations: Conversation[];
   states: Record<string, ConversationState>;
-  readCounts: Record<string, number>;
+  /** This person's own read positions, from their private records. */
+  reads: Record<string, ReadState>;
+  /** True once the server has answered, so a missing record means "not migrated yet". */
+  readsSynced: boolean;
   loaded: boolean;
   /** True once the server (not just the offline cache) has answered. */
   synced: boolean;
@@ -33,7 +36,7 @@ interface Workspace {
 const MAX_PINNED_LISTENERS = 20;
 
 const initial: Workspace = {
-  conversations: [], states: {}, readCounts: {}, loaded: false, synced: false, error: false,
+  conversations: [], states: {}, reads: {}, readsSynced: false, loaded: false, synced: false, error: false,
   pageSize: LIMITS.conversationPage, extras: {}, missing: {}, openId: null,
 };
 
@@ -54,10 +57,13 @@ export function extraIds({ conversations, states, openId, synced }: Pick<Workspa
   return [...new Set([...pinned, ...(openId && !listed.has(openId) ? [openId] : [])])];
 }
 
-export const isCaughtUp = (cid: string) => {
-  const { readCounts, ...rest } = useWorkspace.getState();
+/** True or false once this person's position is known; undefined while it is not. */
+export const isCaughtUp = (cid: string): boolean | undefined => {
+  const { reads, ...rest } = useWorkspace.getState();
   const conversation = allConversations(rest).find((c) => c.id === cid);
-  return !!conversation && (readCounts[cid] ?? 0) >= conversation.messageCount;
+  const position = reads[cid];
+  if (!conversation || !position) return undefined;
+  return position.readCount >= conversation.messageCount;
 };
 
 export const loadMoreConversations = () =>
@@ -118,6 +124,7 @@ function useExtraConversations(uid: string) {
 export function useWorkspaceSync(uid: string) {
   const pageSize = useWorkspace((s) => s.pageSize);
   useExtraConversations(uid);
+  useReadStateMigration(uid);
 
   useEffect(() => {
     const failed = () => useWorkspace.setState({ error: true, loaded: true });
@@ -142,14 +149,32 @@ export function useWorkspaceSync(uid: string) {
           states: Object.fromEntries(snapshot.docs.map((d) => [d.id, { ...EMPTY_STATE, ...d.data() }])),
         });
       }, () => {}),
-      onSnapshot(query(collectionGroup(db, 'members'), where('uid', '==', uid), limit(500)), (snapshot) => {
-        useWorkspace.setState({
-          readCounts: Object.fromEntries(snapshot.docs.map((d) => [d.ref.parent.parent!.id, d.data().readCount ?? 0])),
-        });
+      onSnapshot(query(readStatesCol(uid), limit(500)), (snapshot) => {
+        useWorkspace.setState((s) => ({
+          reads: Object.fromEntries(snapshot.docs.map((d) => [d.id, {
+            readCount: d.data().readCount ?? 0,
+            lastReadAt: d.data({ serverTimestamps: 'estimate' }).lastReadAt?.toMillis?.() ?? 0,
+          }])),
+          readsSynced: s.readsSynced || !snapshot.metadata.fromCache,
+        }));
       }, () => {}),
     ];
     return () => { stops.forEach((s) => s()); useWorkspace.setState(initial); };
   }, [uid]);
+}
+
+/** Moves old read positions into the private records, once per conversation. */
+function useReadStateMigration(uid: string) {
+  const pending = useWorkspace((s) => {
+    if (!s.readsSynced || !s.synced) return '';
+    return allConversations(s).filter((c) => !s.reads[c.id] && !c.hasPendingWrites).map((c) => `${c.id}:${c.messageCount}`).sort().join(',');
+  });
+  useEffect(() => {
+    for (const item of pending ? pending.split(',') : []) {
+      const [id, count] = item.split(':');
+      void migrateReadState(uid, { id: id!, messageCount: Number(count) });
+    }
+  }, [pending, uid]);
 }
 
 export const peerOf = (conversation: Conversation, uid: string): string | null =>
@@ -162,7 +187,7 @@ export interface Entry extends ListEntry {
 
 export function useEntries(): Entry[] {
   const uid = useUid();
-  const { conversations, extras, states, readCounts, openId } = useWorkspace();
+  const { conversations, extras, states, reads, openId } = useWorkspace();
   const visible = useMemo(
     // An empty direct chat someone else opened stays hidden until they write.
     () => allConversations({ conversations, extras })
@@ -180,9 +205,9 @@ export function useEntries(): Entry[] {
         title: peerId ? displayNameOf(profile) : conversation.name,
         avatarUrl: peerId ? (profile?.avatarUrl ?? null) : conversation.avatarUrl,
         state: states[conversation.id] ?? EMPTY_STATE,
-        unread: unreadCount(conversation, readCounts[conversation.id], uid),
+        unread: unreadCount(conversation, reads[conversation.id]?.readCount, uid),
       };
     }),
-    [visible, states, readCounts, profiles, uid],
+    [visible, states, reads, profiles, uid],
   );
 }

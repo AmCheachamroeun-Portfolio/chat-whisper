@@ -1,6 +1,6 @@
 'use client';
 
-import { collection, doc, endAt, getDoc, getDocs, limit, orderBy, query, startAt, type DocumentData } from 'firebase/firestore';
+import { collection, doc, endAt, getDoc, getDocs, limit, orderBy, query, startAt, where, type DocumentData } from 'firebase/firestore';
 import { useEffect } from 'react';
 import { create } from 'zustand';
 import { LIMITS } from '@/lib/constants';
@@ -9,6 +9,7 @@ import type { PublicProfile } from '@/types/models';
 
 export const toProfile = (uid: string, d: DocumentData): PublicProfile => ({
   uid, username: d.username, displayName: d.displayName, bio: d.bio ?? '', avatarUrl: d.avatarUrl ?? null,
+  discoverable: typeof d.discoverable === 'boolean' ? d.discoverable : undefined,
 });
 
 const TTL_MS = 10 * 60_000;
@@ -69,6 +70,7 @@ export async function searchProfiles(term: string, max = 10): Promise<PublicProf
   if (!/^[a-z0-9_]{2,20}$/.test(prefix)) return [];
   const snapshot = await getDocs(query(
     collection(firebase().db, 'publicProfiles'),
+    where('discoverable', '==', true),
     orderBy('username'), startAt(prefix), endAt(`${prefix}\uf8ff`),
     limit(Math.min(max, LIMITS.contactSearch)),
   ));

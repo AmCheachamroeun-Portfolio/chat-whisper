@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { formatBytes, formatDayLabel, formatDuration, formatLastSeen } from '@/utils/format';
+import { matchesSearch } from '@/features/chat/model';
 import { highlightSegments, linkSegments, truncate } from '@/utils/text';
 import { minutes, NOON } from './factories';
 
@@ -33,5 +34,29 @@ describe('formatting', () => {
   it('formats sizes and durations', () => {
     expect([formatBytes(12), formatBytes(2048), formatBytes(3 * 1024 * 1024)]).toEqual(['12 B', '2 KB', '3.0 MB']);
     expect(formatDuration(65.4)).toBe('1:05');
+  });
+});
+
+describe('searching messages', () => {
+  it('ignores case and Latin accents', () => {
+    expect(matchesSearch('Meet at the Café', 'cafe')).toBe(true);
+    expect(matchesSearch('cafe', 'CAFÉ')).toBe(true);
+  });
+
+  it('needs every word, in any order', () => {
+    expect(matchesSearch('Send the invoice on Friday', 'friday invoice')).toBe(true);
+    expect(matchesSearch('Send the invoice on Friday', 'friday receipt')).toBe(false);
+  });
+
+  it('matches Khmer text exactly, without folding it away', () => {
+    expect(matchesSearch('សួស្តី ពិភពលោក', 'ពិភព')).toBe(true);
+    expect(matchesSearch('សួស្តី', 'ពិភព')).toBe(false);
+  });
+
+  it('highlights each word and keeps the original spelling', () => {
+    const marked = highlightSegments('Meet at the Café on Friday', 'cafe friday').filter((s) => s.match).map((s) => s.text);
+    expect(marked).toEqual(['Café', 'Friday']);
+    expect(highlightSegments('hello', 'xyz')).toEqual([{ text: 'hello', match: false }]);
+    expect(highlightSegments('', 'a')).toEqual([{ text: '', match: false }]);
   });
 });

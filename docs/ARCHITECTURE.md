@@ -9,8 +9,9 @@ One Next.js application. Reading and everyday writing go directly from the brows
 | Read conversations, messages, members | Create profile, change username |
 | Send, edit and react to messages | Start a direct conversation, create and manage groups |
 | Update own read position | Delete a message, forward |
-| Pin, mute, archive; contacts; preferences | Block and unblock |
+| Mute, archive; contacts; preferences | Block and unblock |
 | Presence and typing | Sign uploads, confirm uploads, issue file links |
+| | Pin and unpin messages, open Saved Messages |
 | | Delete account, repair presence access |
 
 There is no separate backend and no custom socket server.
@@ -45,7 +46,13 @@ Messages are sent one at a time, 350 ms apart (the rules reject bursts under 300
 
 ## Read state
 
-Each conversation counts its messages; each member stores how many they have read. Unread is the difference. This avoids a write per message per reader. Reading is recorded 700 ms after the newest message is visible.
+Each conversation counts its messages; each person stores how many they have read, in a record only they can read (`users/{uid}/readStates`). Unread is the difference. This avoids a write per message per reader. Reading is recorded 700 ms after the newest message is visible.
+
+Read receipts are separate: when read receipts are on, opening or sending in a conversation also writes a small "last read" time that the other members can see. The security rule checks the person's `readReceipts` setting, so turning it off stops the writes whatever the browser does, and without sharing you also do not see others' ("sent" only). Positions saved in the older, shared place are moved across the first time each conversation is opened.
+
+## Saved Messages and pins
+
+Saved Messages is a normal conversation with one member (type `saved`), so sending, files, voice, offline and forwarding all reuse the messaging code. Pins are a short list of message IDs on the conversation, changed only by the server so it can check permissions (anyone in a direct chat; owners and admins in groups). The open chat reads just those pinned messages, at most five, in one listener.
 
 ## Presence and typing
 

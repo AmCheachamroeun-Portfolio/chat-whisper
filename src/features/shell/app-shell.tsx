@@ -11,7 +11,7 @@ import { hydrateDrafts, resetDrafts } from '@/features/chat/drafts';
 import { flush, startOutbox, stopOutbox } from '@/features/chat/outbox';
 import { isCaughtUp, useWorkspaceSync } from '@/features/conversations/workspace';
 import { MediaProvider, type MediaSource } from '@/features/media/media-context';
-import { forgetMediaUrl, getMediaUrl } from '@/features/media/media-url';
+import { forgetMediaUrl, getMediaUrl, getThumbnailUrl } from '@/features/media/media-url';
 import { useNotifications, useNotificationSync } from '@/features/notifications/hooks';
 import { useAlerts } from '@/features/notifications/watcher';
 import { startPresence, useConnected } from '@/features/presence/presence';
@@ -57,7 +57,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const unreadChats = useAlerts();
   const unreadNotes = useNotifications((s) => s.items.filter((n) => !n.read).length);
   const autoLoadImages = useSession((s) => s.preferences.autoLoadImages);
-  const media = useMemo<MediaSource>(() => ({ url: getMediaUrl, forget: forgetMediaUrl, autoLoadImages }), [autoLoadImages]);
+  const media = useMemo<MediaSource>(() => ({ url: getMediaUrl, thumbnail: getThumbnailUrl, forget: forgetMediaUrl, autoLoadImages }), [autoLoadImages]);
   const badges: Record<string, number> = { '/chats': unreadChats, '/notifications': unreadNotes };
   // On phones the tab bar belongs to top-level screens; detail screens are full height.
   const topLevel = NAV.some((n) => n.href === pathname);
@@ -96,8 +96,9 @@ export function AppShell({ children }: { children: ReactNode }) {
             {NAV.slice(0, 3).map((n) => item(n, false))}
             <span className="flex-1" />
             {item(NAV[3]!, false)}
-            <Link href="/settings/profile" aria-label="Your profile" data-tip="Your profile" className="tip mt-1 rounded-[34%]">
+            <Link href="/settings/profile" data-tip="Your profile" className="tip mt-1 rounded-[34%]">
               <Avatar name={profile?.displayName ?? ''} seed={uid} src={profile?.avatarUrl} size={40} />
+              <span className="sr-only">Your profile</span>
             </Link>
           </nav>
           <main id="main" className="flex min-w-0 flex-1 md:gap-2.5">{children}</main>

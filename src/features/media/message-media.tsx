@@ -75,13 +75,17 @@ function ViewerImage({ attachment }: { attachment: Attachment }) {
   return failed ? <p role="alert">This image isn’t available.</p> : <Spinner size={24} label="Loading image" />;
 }
 
-export function ImageAttachment({ attachment, className, onOpen }: { attachment: Attachment; className?: string; onOpen: () => void }) {
+export function ImageAttachment({ attachment, className, onOpen, preview }: {
+  attachment: Attachment; className?: string; onOpen: () => void;
+  /** Load a small preview instead of the full picture, for grids. */
+  preview?: boolean;
+}) {
   const { autoLoadImages } = useMediaSource();
   const [requested, setRequested] = useState(false);
   const [visible, setVisible] = useState(false);
   const holder = useRef<HTMLButtonElement>(null);
   const enabled = (autoLoadImages || requested) && visible;
-  const { url, failed, reload } = useMediaUrl(attachment.mediaId, enabled);
+  const { url, failed, reload } = useMediaUrl(attachment.mediaId, enabled, preview);
 
   // Request a link only when the image scrolls near the viewport.
   useEffect(() => {
@@ -116,7 +120,7 @@ export function FileAttachment({ attachment }: { attachment: Attachment }) {
       <span className="flex size-11 shrink-0 items-center justify-center rounded-[12px] bg-accent-soft text-accent-text"><FileText className="size-5" strokeWidth={1.7} /></span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[14px] font-medium">{attachment.name}</span>
-        <span className="block text-[12px] text-faint">{formatBytes(attachment.size)}{extension && `, ${extension}`}</span>
+        <span className="block text-[12px] text-muted">{formatBytes(attachment.size)}{extension && `, ${extension}`}</span>
       </span>
       <Download className="size-4 shrink-0 text-faint" aria-hidden="true" />
     </button>
@@ -127,7 +131,7 @@ export function MessageMedia({ type, attachment, onOpenImage }: { type: MessageT
   const { url } = useMediaSource();
   if (type === 'image') return <ImageAttachment attachment={attachment} onOpen={() => onOpenImage(attachment)} />;
   if (type === 'voice') {
-    return <VoicePlayer seed={attachment.mediaId} duration={attachment.duration ?? 0} resolveSrc={() => url(attachment.mediaId)} />;
+    return <VoicePlayer seed={attachment.mediaId} duration={attachment.duration ?? 0} mime={attachment.mime} resolveSrc={() => url(attachment.mediaId)} />;
   }
   return <FileAttachment attachment={attachment} />;
 }

@@ -8,6 +8,8 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
  */
 export interface MediaSource {
   url: (mediaId: string, download?: boolean) => Promise<string>;
+  /** A small preview for lists. Optional: without it lists use the full picture. */
+  thumbnail?: (mediaId: string) => Promise<string>;
   forget: (mediaId: string) => void;
   autoLoadImages: boolean;
 }
@@ -26,8 +28,13 @@ export function MediaProvider({ source, children }: { source: MediaSource; child
 
 export const useMediaSource = () => useContext(Context);
 
-export function useMediaUrl(mediaId: string, enabled = true) {
-  const { url: resolve, forget } = useMediaSource();
+export function useMediaUrl(mediaId: string, enabled = true, preview = false) {
+  const { url: resolveFull, thumbnail, forget } = useMediaSource();
+  // A preview that cannot be made quietly becomes the full picture.
+  const resolve = useCallback(
+    (id: string) => (preview && thumbnail ? thumbnail(id).catch(() => resolveFull(id)) : resolveFull(id)),
+    [preview, thumbnail, resolveFull],
+  );
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);

@@ -3,7 +3,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { successor } from '@/features/groups/permissions';
 import { adminAuth, adminDb, adminRtdb } from '../firebase-admin';
 import { drainMirrorRepairs, syncMembership, withRetry } from '../mirror';
-import { releaseMedia } from './media';
+import { releaseConversationMedia, releaseMedia } from './media';
 import { blockRef, conversationRef, profileRef, writeSystemMessages } from './shared';
 
 export async function setBlocked(uid: string, otherId: string, blocked: boolean, directCid: string) {
@@ -44,6 +44,7 @@ export async function deleteAccount(uid: string) {
         const after = before.filter((id) => id !== uid);
         const memberDocs = await tx.get(ref.collection('members'));
         tx.delete(ref.collection('members').doc(uid));
+        tx.delete(ref.collection('receipts').doc(uid));
         if (!after.length) {
           tx.update(ref, { memberIds: [] });
           return { before, after, purge: true };
@@ -67,7 +68,10 @@ export async function deleteAccount(uid: string) {
       });
       if (!result) continue;
       await syncMembership(ref.id, result.before, result.after);
-      if (result.purge) await db.recursiveDelete(ref);
+      if (result.purge) {
+        await releaseConversationMedia(ref.id);
+        await db.recursiveDelete(ref);
+      }
     }
   }
 

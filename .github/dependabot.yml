@@ -1,0 +1,32 @@
+# Opens pull requests for dependency updates. Nothing is merged automatically: every
+# update still has to pass CI and be approved by a person.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Asia/Phnom_Penh
+    open-pull-requests-limit: 5
+    groups:
+      # Routine updates arrive together. Major versions each get their own pull request so
+      # they can be read on their own, and security fixes are never held back by a group.
+      production-minor-and-patch:
+        dependency-type: production
+        update-types: [minor, patch]
+      development-minor-and-patch:
+        dependency-type: development
+        update-types: [minor, patch]
+    labels: [dependencies]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    groups:
+      actions:
+        update-types: [minor, patch]
+    labels: [dependencies]
