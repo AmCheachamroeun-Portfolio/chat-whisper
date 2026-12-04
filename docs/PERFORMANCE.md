@@ -71,6 +71,23 @@ Opening the Photos tab in a conversation's details fetches up to 24 small previe
 
 Measured with Next's own route statistics on 2 December 2026. The additions (pins, Saved Messages, shared media pages, privacy settings) cost about 11 KB on the chat route.
 
+### Added on 5 December 2026
+
+Estimates from the code, not measured. All of these are on request or off by default.
+
+| Action | Cost |
+| --- | --- |
+| Sending a message with push set up | one extra server request: about 3 reads + 1 per other member; if anyone is registered, about 3 per registered recipient and 2 writes |
+| Push left switched on | one confirmation request a day per browser |
+| Search older messages in a chat | up to 300 reads per press |
+| Search across recent chats | up to 1,000 reads (newest 100 of 10 chats) |
+| Export a chat | one read per message, at most 2,000 |
+| Shared items tab | 24 reads per page (links: 100 messages) |
+| Appearance syncing (opt-in) | one listener; one write after changes settle |
+| Invite links | a few reads and writes per create, preview or join |
+
+Listening is otherwise unchanged. Videos (up to 25 MB) use Cloudinary storage and download credits much faster than photos. Bundle sizes were **not re-measured** after this release; the messaging SDK is loaded only when push is used.
+
 ## Reconnecting and caching
 
 Firestore's cache shows earlier data immediately. After a short disconnect listeners resume and bill mainly for changes; after roughly 30 minutes offline, Firestore re-runs queries and bills their results again. Evicted or cleared cache means full reads.

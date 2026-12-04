@@ -8,7 +8,7 @@ export interface UploadRequest {
   file: Blob;
   name: string;
   purpose: 'attachment' | 'avatar' | 'groupAvatar';
-  kind: 'image' | 'file' | 'voice';
+  kind: 'image' | 'video' | 'file' | 'voice';
   conversationId?: string;
   duration?: number;
   onProgress?: (fraction: number) => void;

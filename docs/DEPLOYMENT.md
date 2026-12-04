@@ -4,6 +4,32 @@ The repository owner has deployed the app to Vercel. These steps describe doing 
 
 If your Vercel project is connected to the GitHub repository, **pushing to the production branch deploys the site**.
 
+## Releasing the 5 December 2026 feature release
+
+This release has only been linted, type checked and built without service credentials. Test it before it reaches the live site, and remember that **pushing to the production branch deploys it**.
+
+1. On your computer run `npm run check`, `npm run test:rules` and `npm run test:e2e:emulator`, then work through [TEST_PLAN.md](TEST_PLAN.md), ideally on a Vercel preview with a separate Firebase project. Fix failures first.
+2. Review the difference in `firestore.rules`.
+3. Deploy the rules **first**: `npx firebase deploy --only firestore:rules`. The new rules are written to keep accepting the old app. There are no new Firestore indexes, and `database.rules.json` did not change. If the 2 December changes below are not deployed yet, deploy their index too and wait until it is **Enabled**.
+4. Optional: set up push notifications ([SETUP.md](SETUP.md) step 13) and add `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID` and `NEXT_PUBLIC_FIREBASE_VAPID_KEY` in Vercel.
+5. Deploy the app.
+6. Optional: add a Firestore TTL policy on `pushSent`, field `expiresAt`, so old records delete themselves (needs a billing account).
+
+Existing data needs no migration. Browsers upgrade their local database by themselves.
+
+Check on the live site, with two accounts:
+
+- [ ] Send a video; delete a message for yourself and another for everyone
+- [ ] Mute for an hour, clear history for yourself, export a chat
+- [ ] Create an invite link, join with a third account, revoke it; a removed member cannot rejoin by link
+- [ ] Set a group to "Admins only" for sending; a member cannot post
+- [ ] Set bio to contacts only; a stranger sees none
+- [ ] Install the app; go offline and open it; deploy again and see the update prompt
+- [ ] With push set up: receive with the app closed, click it, mute and receive nothing, sign out and receive nothing
+- [ ] Browser console shows no Content Security Policy errors, including with push on
+
+**Rolling back** to the earlier app with the new rules keeps messaging working, but the old app cannot show videos, shows contacts-only bios as empty, and offers actions in restricted groups that the rules then refuse. A service worker stays installed in browsers that loaded the new app; if you remove it for good, ship a `public/sw.js` that unregisters itself.
+
 ## Releasing the 2 December 2026 changes
 
 These changes move where read positions are stored, so the app code and the rules must go out **together**. Old app code with the new rules (or the reverse) stops unread counts and read ticks working until the other half arrives, so do steps 4 and 5 back to back, at a quiet moment. Nothing loses messages either way.

@@ -2,6 +2,7 @@
 
 import { create } from 'zustand';
 import { localStore } from './outbox';
+import { announceStoreChange } from './store-channel';
 
 /** In-memory mirror of drafts so the conversation list can show them. */
 export const useDrafts = create<Record<string, string>>(() => ({}));
@@ -29,7 +30,13 @@ export function saveDraft(cid: string, text: string) {
   clearTimeout(timers.get(cid));
   // Bound now, so a late write can only reach the account that typed it.
   const target = localStore();
-  timers.set(cid, setTimeout(() => void target.then((s) => s.saveDraft(cid, text.trim() ? text : '')).catch(() => {}), 350));
+  timers.set(cid, setTimeout(() => void target.then(async (s) => {
+    await s.saveDraft(cid, text.trim() ? text : '');
+    announceStoreChange({ kind: 'draft', cid, text });
+  }).catch(() => {}), 350));
 }
+
+/** A draft typed in another tab. */
+export const receiveDraft = (cid: string, text: string) => useDrafts.setState({ [cid]: text });
 
 export const resetDrafts = () => useDrafts.setState({}, true);

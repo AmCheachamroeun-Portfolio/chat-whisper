@@ -42,12 +42,34 @@ service cloud.firestore {
         allow delete: if isSelf(userId);
 
         function validState(s) {
-          return s.keys().hasOnly(['pinned', 'muted', 'archived', 'markedUnread'])
+          return s.keys().hasOnly(['pinned', 'muted', 'archived', 'markedUnread',
+                                   'mutedUntil', 'clearedAt', 'hidden', 'wallpaper', 'hidePreview'])
             && s.get('pinned', false) is bool
             && s.get('muted', false) is bool
             && s.get('archived', false) is bool
-            && s.get('markedUnread', false) is bool;
+            && s.get('markedUnread', false) is bool
+            && s.get('hidePreview', false) is bool
+            && (s.get('mutedUntil', null) == null || s.mutedUntil is int)
+            && (s.get('clearedAt', null) == null || s.clearedAt is timestamp)
+            && (s.get('wallpaper', null) == null || (s.wallpaper is string && s.wallpaper.size() <= 20))
+            && s.get('hidden', []) is list
+            && s.get('hidden', []).size() <= 500;
         }
+      }
+
+      // Look-and-feel choices copied between your own devices, only if you ask for that.
+      match /settings/appearance {
+        allow read, delete: if isSelf(userId);
+        allow create, update: if isSelf(userId)
+          && request.resource.data.keys().hasOnly(['theme', 'wallpaper', 'textSize', 'transparency', 'motion', 'density', 'updatedAt'])
+          && request.resource.data.keys().hasAll(['updatedAt'])
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.get('theme', '') is string && request.resource.data.get('theme', '').size() <= 12
+          && request.resource.data.get('wallpaper', '') is string && request.resource.data.get('wallpaper', '').size() <= 20
+          && request.resource.data.get('textSize', '') is string && request.resource.data.get('textSize', '').size() <= 12
+          && request.resource.data.get('transparency', '') is string && request.resource.data.get('transparency', '').size() <= 12
+          && request.resource.data.get('motion', '') is string && request.resource.data.get('motion', '').size() <= 12
+          && request.resource.data.get('density', '') is string && request.resource.data.get('density', '').size() <= 12;
       }
 
       // Your own place in each conversation. Nobody else can read it, so unread
@@ -98,10 +120,23 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // A bio limited to contacts lives here instead of the public profile. "Contacts"
+    // means people the profile owner added, so nobody can grant themselves access.
+    match /profileDetails/{userId} {
+      allow get: if isSelf(userId)
+        || (signedIn()
+            && exists(/databases/$(database)/documents/users/$(userId)/contacts/$(me()))
+            && !exists(/databases/$(database)/documents/users/$(userId)/blockedUsers/$(me())));
+      allow list, write: if false;
+    }
+
     match /usernames/{username} { allow read, write: if false; }
     match /media/{mediaId} { allow read, write: if false; }
     match /rateLimits/{key} { allow read, write: if false; }
     match /mirrorRepairs/{cid} { allow read, write: if false; }
+    match /pushDevices/{userId} { allow read, write: if false; }
+    match /pushTokens/{hash} { allow read, write: if false; }
+    match /pushSent/{key} { allow read, write: if false; }
 
     // ── Conversations ───────────────────────────────────────────────────
     match /conversations/{cid} {
@@ -175,6 +210,7 @@ service cloud.firestore {
         // the sender's rate-limit timestamp, written in one atomic batch.
         allow create: if inConversation(cid)
           && conversation(cid).locked == false
+          && maySend()
           && validNewMessage(request.resource.data)
           && getAfter(conversationPath(cid)).data.lastMessage.id == mid
           && getAfter(conversationPath(cid)).data.messageCount == conversation(cid).messageCount + 1
@@ -186,12 +222,17 @@ service cloud.firestore {
           && resource.data.type != 'system'
           && (isOwnEdit() || isOwnReaction());
 
+        // Groups can limit posting to the owner and admins.
+        function maySend() {
+          return conversation(cid).get('permissions', {}).get('send', 'all') != 'admins'
+            || get(/databases/$(database)/documents/conversations/$(cid)/members/$(me())).data.role in ['owner', 'admin'];
+        }
         function validNewMessage(d) {
           let fields = ['senderId', 'type', 'text', 'createdAt', 'editedAt', 'deletedAt',
                         'replyTo', 'forwarded', 'attachment', 'reactions'];
           return d.keys().hasOnly(fields) && d.keys().hasAll(fields)
             && d.senderId == me()
-            && d.type in ['text', 'image', 'file', 'voice']
+            && d.type in ['text', 'image', 'video', 'file', 'voice']
             && d.text is string && d.text.size() <= 4000
             && d.createdAt == request.time
             && d.editedAt == null && d.deletedAt == null
@@ -215,11 +256,11 @@ service cloud.firestore {
             && a.size == media.bytes
             && (a.width == null || a.width is number)
             && (a.height == null || a.height is number)
-            && (a.duration == null || (a.duration is number && a.duration <= 301));
+            && (a.duration == null || (a.duration is number && (d.type != 'voice' || a.duration <= 301)));
         }
         function validReply(r) {
           return r.keys().hasOnly(['id', 'senderId', 'type', 'preview'])
-            && r.type in ['text', 'image', 'file', 'voice']
+            && r.type in ['text', 'image', 'video', 'file', 'voice']
             && r.preview is string && r.preview.size() <= 140
             && get(messagePath(cid, r.id)).data.senderId == r.senderId
             // The words of a deleted message may not be quoted again.

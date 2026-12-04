@@ -23,9 +23,17 @@ export function setTheme(theme: Theme) {
   listeners.forEach((l) => l());
 }
 
+export const readTheme = (): Theme => read();
+
+/** Told after every change. Returns how to stop listening. */
+export function onThemeChange(listener: () => void) {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
 export function useTheme() {
   const theme = useSyncExternalStore<Theme>(
-    (l) => { listeners.add(l); return () => listeners.delete(l); },
+    onThemeChange,
     read,
     () => 'system',
   );

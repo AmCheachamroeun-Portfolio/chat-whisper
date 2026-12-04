@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { ensureSavedMessages, useSavedMessages } from '@/features/conversations/saved';
@@ -10,9 +9,10 @@ import { LIMITS } from '@/lib/constants';
 import { api } from '@/services/api';
 import { toast, toastError } from '@/stores/toast';
 import type { Message } from '@/types/models';
+import { ForwardChoice } from './forward-choice';
 import { newMessageId } from './repository';
 
-export function ForwardDialog({ sourceId, message, onClose }: { sourceId: string; message: Message; onClose: () => void }) {
+export function ForwardDialog({ sourceId, messages, onClose }: { sourceId: string; messages: Message[]; onClose: () => void }) {
   const entries = useEntries().filter((e) => !e.conversation.locked);
   const saved = useSavedMessages();
   const [query, setQuery] = useState('');
@@ -26,20 +26,24 @@ export function ForwardDialog({ sourceId, message, onClose }: { sourceId: string
     try {
       // Saved Messages may not exist yet; it is created first so forwarding can use it.
       if (chosen.includes(saved.id) && !saved.exists) await ensureSavedMessages();
-      const targets = chosen.map((conversationId) => {
-        const messageId = ids.get(conversationId) ?? newMessageId(conversationId);
-        ids.set(conversationId, messageId);
-        return { conversationId, messageId };
-      });
-      await api('/api/messages/forward', { body: { sourceConversationId: sourceId, messageId: message.id, targets } });
-      toast('Forwarded');
+      // One at a time, so they arrive in the order they were written.
+      for (const message of messages) {
+        const targets = chosen.map((conversationId) => {
+          const key = `${message.id}/${conversationId}`;
+          const messageId = ids.get(key) ?? newMessageId(conversationId);
+          ids.set(key, messageId);
+          return { conversationId, messageId };
+        });
+        await api('/api/messages/forward', { body: { sourceConversationId: sourceId, messageId: message.id, targets } });
+      }
+      toast(messages.length > 1 ? `Forwarded ${messages.length} messages` : 'Forwarded');
       onClose();
     } catch (e) { toastError(e); }
     finally { setBusy(false); }
   };
 
   return (
-    <Dialog open onClose={onClose} title="Forward to"
+    <Dialog open onClose={onClose} title={messages.length > 1 ? `Forward ${messages.length} messages to` : 'Forward to'}
       footer={<Button size="sm" disabled={!chosen.length} loading={busy} onClick={() => void send()}>Forward{chosen.length > 1 ? ` to ${chosen.length}` : ''}</Button>}>
       <input type="search" className="field mb-2" placeholder="Search conversations" aria-label="Search conversations" value={query} onChange={(e) => setQuery(e.target.value)} />
       <ul className="max-h-72">
@@ -58,19 +62,5 @@ export function ForwardDialog({ sourceId, message, onClose }: { sourceId: string
         })}
       </ul>
     </Dialog>
-  );
-}
-
-function ForwardChoice({ id, title, avatarUrl, seed, saved, selected, full, onToggle }: {
-  id: string; title: string; avatarUrl?: string | null; seed?: string; saved?: boolean; selected: boolean; full: boolean; onToggle: () => void;
-}) {
-  return (
-    <li>
-      <label className="flex min-h-13 cursor-pointer items-center gap-3 rounded-control px-1.5 hover:bg-hover">
-        <Avatar name={title} src={avatarUrl} seed={seed ?? id} size={36} saved={saved} />
-        <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
-        <input type="checkbox" className="size-5 accent-[var(--accent)]" checked={selected} disabled={!selected && full} onChange={onToggle} />
-      </label>
-    </li>
   );
 }

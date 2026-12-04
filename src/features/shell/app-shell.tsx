@@ -2,19 +2,24 @@
 
 import { Bell, MessageCircle, Settings, Users, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useMemo, type ReactNode } from 'react';
 import { Avatar } from '@/components/ui/avatar';
 import { LogoMark } from '@/components/shared/logo';
 import { useSession, useUid } from '@/features/auth/session';
-import { hydrateDrafts, resetDrafts } from '@/features/chat/drafts';
+import { hydrateDrafts, receiveDraft, resetDrafts } from '@/features/chat/drafts';
+import { resetWallpapers } from '@/features/conversations/chat-wallpaper';
 import { flush, startOutbox, stopOutbox } from '@/features/chat/outbox';
 import { isCaughtUp, useWorkspaceSync } from '@/features/conversations/workspace';
+import { pendingInvite } from '@/features/groups/pending-invite';
+import { forgetRestrictedBios } from '@/features/profile/bio';
 import { MediaProvider, type MediaSource } from '@/features/media/media-context';
 import { forgetMediaUrl, getMediaUrl, getThumbnailUrl } from '@/features/media/media-url';
 import { useNotifications, useNotificationSync } from '@/features/notifications/hooks';
+import { refreshPush } from '@/features/notifications/push';
 import { useAlerts } from '@/features/notifications/watcher';
 import { startPresence, useConnected } from '@/features/presence/presence';
+import { startAppearanceSync, useAppearanceSync } from '@/features/settings/appearance-sync';
 import { ShortcutLayer } from '@/features/shortcuts/shortcut-layer';
 import { useViewportHeight } from '@/hooks/use-viewport-height';
 import { cn } from '@/utils/cn';
@@ -37,13 +42,18 @@ function useAppServices(uid: string) {
   useViewportHeight();
 
   useEffect(() => {
-    void startOutbox(uid, isCaughtUp);
+    void startOutbox(uid, isCaughtUp, receiveDraft);
     void hydrateDrafts();
     const online = () => void flush();
     window.addEventListener('online', online);
     // Queued messages stay on the device; only sign-out deletes them.
-    return () => { window.removeEventListener('online', online); void stopOutbox(false); resetDrafts(); };
+    return () => { window.removeEventListener('online', online); void stopOutbox(false); resetDrafts(); resetWallpapers(); forgetRestrictedBios(); };
   }, [uid]);
+
+  useEffect(() => { void refreshPush(uid).catch(() => {}); }, [uid]);
+
+  const syncAppearance = useAppearanceSync((s) => s.owner === uid);
+  useEffect(() => (syncAppearance ? startAppearanceSync(uid) : undefined), [uid, syncAppearance]);
 
   useEffect(() => (ready ? startPresence(uid, showOnline, showLastSeen) : undefined), [uid, ready, showOnline, showLastSeen]);
 }
@@ -52,6 +62,20 @@ export function AppShell({ children }: { children: ReactNode }) {
   const uid = useUid();
   useAppServices(uid);
   const pathname = usePathname();
+  const router = useRouter();
+  // Someone who signed up from an invite link is brought back to it.
+  useEffect(() => { if (pathname === '/chats' && pendingInvite()) router.replace('/invite'); }, [pathname, router]);
+  // Tapping a notification while the app is open moves this window there.
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const open = (event: MessageEvent<{ type?: string; path?: string } | null>) => {
+      const path = event.data?.type === 'OPEN' ? event.data.path : undefined;
+      if (path && /^\/chats(\/[A-Za-z0-9_-]{1,128})?$/.test(path)) router.push(path);
+    };
+    navigator.serviceWorker.addEventListener('message', open);
+    navigator.serviceWorker.startMessages();
+    return () => navigator.serviceWorker.removeEventListener('message', open);
+  }, [router]);
   const profile = useSession((s) => s.profile);
   const online = useConnected();
   const unreadChats = useAlerts();

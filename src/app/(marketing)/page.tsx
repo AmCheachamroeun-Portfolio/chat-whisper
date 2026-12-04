@@ -11,9 +11,10 @@ export const metadata: Metadata = { alternates: { canonical: '/' } };
 
 const FEATURES = [
   ['Direct and group conversations', 'Find people by username. Groups have an owner, admins and members.'],
-  ['More than text', 'Photos, documents and voice messages. Reply, react, forward, edit or delete.'],
+  ['More than text', 'Photos, videos, documents and voice messages. Reply, react, forward, edit or delete.'],
   ['Patient with patchy connections', 'Messages written offline wait on your device and send when you reconnect.'],
-  ['Your list, your order', 'Pin, mute and archive. Search the messages saved on your device.'],
+  ['Your list, your order', 'Pin, mute and archive. Search conversations, and find shared photos, files and links.'],
+  ['At home on your device', 'Install it from a supporting browser, and pick a look that is easy on your eyes.'],
 ] as const;
 
 const PRIVACY = [
@@ -67,7 +68,7 @@ export default function LandingPage() {
             </dl>
           </div>
           <figure className="m-0 self-center">
-            <ul className="grid grid-cols-2 gap-3" aria-label="Wallpapers">
+            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3" aria-label="Wallpapers">
               {WALLPAPERS.filter((w) => w.id !== 'plain').map(({ id, name }) => (
                 <li key={id} className="relative aspect-[4/5] overflow-hidden rounded-[22px] border border-line shadow-bubble">
                   <span aria-hidden="true" className="absolute inset-0 bg-cover bg-center dark:hidden" style={{ backgroundImage: `url('/wallpapers/${id}-light.svg')` }} />
@@ -78,7 +79,7 @@ export default function LandingPage() {
                 </li>
               ))}
             </ul>
-            <figcaption className="mt-4 text-center text-[14px] text-muted">Four wallpapers, or none. Light and dark.</figcaption>
+            <figcaption className="mt-4 text-center text-[14px] text-muted">Six wallpapers, or none. Light and dark.</figcaption>
           </figure>
         </section>
 

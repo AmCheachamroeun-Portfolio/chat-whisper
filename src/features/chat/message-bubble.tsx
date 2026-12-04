@@ -57,10 +57,10 @@ export function MessageBubble(p: MessageBubbleProps) {
   const { message, own, first, last } = p;
   const deleted = message.deletedAt !== null;
   const showName = p.group && !own && first;
-  // A photo reaches the edges of its bubble; words and files sit inside it.
-  const photo = !deleted && message.type === 'image' && !!p.media;
+  // A photo or video reaches the edges of its bubble; words and files sit inside it.
+  const photo = !deleted && (message.type === 'image' || message.type === 'video') && !!p.media;
   return (
-    <div id={`m-${message.id}`} className={cn('group/message flex gap-2', own ? 'justify-end' : 'justify-start', first ? 'mt-3' : 'mt-0.5')}>
+    <div id={`m-${message.id}`} data-first={first || undefined} className={cn('message-row group/message flex gap-2', own ? 'justify-end' : 'justify-start', first ? 'mt-3' : 'mt-0.5')}>
       {p.group && !own && <div className="w-8 shrink-0 self-end">{last ? p.avatar : null}</div>}
       <div className={cn('flex max-w-[min(34rem,84%)] min-w-0 flex-col', own ? 'items-end' : 'items-start')}>
         {showName && <span className="mb-1 ml-3 text-[12px] font-semibold text-muted">{p.senderName}</span>}
@@ -69,7 +69,7 @@ export function MessageBubble(p: MessageBubbleProps) {
             {...p.bubbleProps}
             className={cn(
               'max-w-full min-w-0 rounded-bubble shadow-bubble transition-shadow',
-              photo ? 'w-[20.5rem] p-1' : 'px-3.5 pt-2 pb-1.5',
+              photo ? 'w-[20.5rem] p-1' : 'bubble-pad px-3.5 pt-2 pb-1.5',
               deleted ? 'border border-dashed border-line-strong bg-surface/80 text-faint shadow-none'
                 : own ? 'bubble-own' : 'bg-other',
               !first && (own ? 'rounded-tr-[7px]' : 'rounded-tl-[7px]'),

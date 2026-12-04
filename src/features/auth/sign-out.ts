@@ -3,6 +3,8 @@
 import { signOut } from 'firebase/auth';
 import Dexie from 'dexie';
 import { stopOutbox } from '@/features/chat/outbox';
+import { keepInvite } from '@/features/groups/pending-invite';
+import { disablePush } from '@/features/notifications/push';
 import { goOffline } from '@/features/presence/presence';
 import { databaseName } from '@/lib/indexeddb/db';
 import { auth, destroyFirestoreCache } from '@/lib/firebase/client';
@@ -45,7 +47,10 @@ export async function purgeAndReload(to = '/sign-in') {
 
 export async function logOut(to = '/sign-in') {
   await goOffline().catch(() => {});
+  // While still signed in, so the server can drop this browser. Never holds up signing out for long.
+  await Promise.race([disablePush().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 4000))]);
   await stopOutbox(true);
+  keepInvite(null);
   purging = true; // the auth listener must not race this teardown
   await signOut(auth()).catch(() => {});
   purging = false;

@@ -1,8 +1,7 @@
 'use client';
 
 import {
-  Archive, ArchiveRestore, Ban, BellOff, Bell, Crown, LogOut, MailOpen, MoreHorizontal, Pin, PinOff,
-  Shield, ShieldOff, UserMinus, UserPlus, X,
+  Ban, Crown, LogOut, MoreHorizontal, Shield, ShieldOff, UserMinus, UserPlus, X,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -12,46 +11,36 @@ import { ConfirmDialog } from '@/components/ui/dialog';
 import { TextArea, TextField } from '@/components/ui/field';
 import { ContextMenu, type Anchor, type MenuItem } from '@/components/ui/menu';
 import { useUid } from '@/features/auth/session';
-import { setConversationState } from '@/features/chat/repository';
+import { matchesSearch } from '@/features/chat/model';
 import { useBlocked, useContacts, usePersonActions } from '@/features/contacts/hooks';
 import { PersonRow } from '@/features/contacts/person-row';
 import { MemberPicker } from '@/features/groups/member-picker';
-import { canAddMembers, canEditGroup, canRemoveMember, canSetRole, canTransferOwnership } from '@/features/groups/permissions';
+import { InviteLinks } from '@/features/groups/invite-links';
+import { PermissionsEditor } from '@/features/groups/permissions-editor';
+import { canAddMembers, canChangePermissions, canEditGroup, canManageInvites, canRemoveMember, canSetRole, canTransferOwnership } from '@/features/groups/permissions';
 import { AvatarUpload } from '@/features/media/avatar-upload';
+import { useBio } from '@/features/profile/bio';
 import { loadProfile } from '@/features/profile/profiles';
 import { usePresence } from '@/features/presence/presence';
 import { LIMITS } from '@/lib/constants';
 import type { GroupAction } from '@/lib/validation/schemas';
 import { api } from '@/services/api';
-import { toast, toastError } from '@/stores/toast';
+import { toastError } from '@/stores/toast';
 import type { Member, PublicProfile } from '@/types/models';
-import { cn } from '@/utils/cn';
+import { ConversationPreferences } from './conversation-preferences';
+import { Row, Section } from './panel-parts';
 import { SharedMedia } from './shared-media';
 import type { Entry } from './workspace';
 
-const Section = ({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) => (
-  <section className="px-3 pb-4">
-    <div className="mb-1 flex min-h-8 items-center justify-between px-2">
-      <h3 className="text-[13px] font-semibold text-muted">{title}</h3>
-      {action}
-    </div>
-    {children && <div className="rounded-[17px] bg-surface/80 px-3 py-1.5">{children}</div>}
-  </section>
-);
-
-const Row = ({ icon: Icon, label, onClick, danger }: { icon: typeof Pin; label: string; onClick: () => void; danger?: boolean }) => (
-  <button type="button" onClick={onClick} className={cn('-mx-2 flex h-11 w-[calc(100%+16px)] items-center gap-3 rounded-control px-2 text-left text-[14.5px] hover:bg-hover', danger && 'text-danger')}>
-    <Icon className={cn('size-[18px]', !danger && 'text-accent-text')} strokeWidth={1.7} aria-hidden="true" />{label}
-  </button>
-);
-
 type Confirm = { title: string; body: string; label: string; run: () => Promise<unknown> };
 
-export function DetailsPanel({ entry, members, profiles, onClose }: {
+export function DetailsPanel({ entry, members, profiles, onClose, onJump }: {
   entry: Entry;
   members: Member[];
   profiles: Record<string, PublicProfile | null>;
   onClose: () => void;
+  /** Shows a message in the conversation. */
+  onJump: (id: string) => void;
 }) {
   const { conversation, peerId, title, state } = entry;
   const cid = conversation.id;
@@ -61,12 +50,10 @@ export function DetailsPanel({ entry, members, profiles, onClose }: {
   const blocked = useBlocked();
   const people = usePersonActions();
   const profile = peerId ? profiles[peerId] : null;
+  const bio = useBio(profile).text;
   const myRole = members.find((m) => m.uid === uid)?.role ?? 'member';
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [busy, setBusy] = useState(false);
-
-  const preference = (patch: Parameters<typeof setConversationState>[2]) =>
-    setConversationState(uid, cid, patch).catch(() => toastError(null, "Couldn't update this conversation."));
 
   const group = (action: GroupAction) => api(`/api/groups/${cid}`, { body: action });
 
@@ -87,26 +74,28 @@ export function DetailsPanel({ entry, members, profiles, onClose }: {
           <p className="mt-3 max-w-full text-[19px] font-semibold [overflow-wrap:anywhere]">{title}</p>
           {profile && <p className="text-[13.5px] text-faint">@{profile.username}</p>}
           {conversation.type === 'saved' && <p className="mt-1 max-w-64 text-[13.5px] text-faint">A private place for notes, links and files. Forward any message here to keep it. Only you can open it.</p>}
-          {(profile?.bio || conversation.description) && (
-            <p className="mt-2 max-w-full text-[14px] whitespace-pre-wrap text-muted [overflow-wrap:anywhere]">{profile?.bio || conversation.description}</p>
+          {(bio || conversation.description) && (
+            <p className="mt-2 max-w-full text-[14px] whitespace-pre-wrap text-muted [overflow-wrap:anywhere]">{bio || conversation.description}</p>
           )}
         </div>
 
-        {conversation.type === 'group' && canEditGroup(myRole) && <GroupEditor entry={entry} onSave={group} />}
+        {conversation.type === 'group' && canEditGroup(myRole, conversation.permissions) && <GroupEditor entry={entry} onSave={group} />}
 
-        <Section title="This conversation">
-          <Row icon={state.pinned ? PinOff : Pin} label={state.pinned ? 'Unpin' : 'Pin to top'} onClick={() => void preference({ pinned: !state.pinned })} />
-          <Row icon={state.muted ? Bell : BellOff} label={state.muted ? 'Unmute notifications' : 'Mute notifications'} onClick={() => void preference({ muted: !state.muted })} />
-          <Row icon={MailOpen} label="Mark as unread" onClick={() => { void preference({ markedUnread: true }); router.push('/chats'); }} />
-          <Row icon={state.archived ? ArchiveRestore : Archive} label={state.archived ? 'Restore from archive' : 'Archive'}
-            onClick={() => { void preference({ archived: !state.archived }); toast(state.archived ? 'Restored' : 'Archived'); }} />
-        </Section>
+        <ConversationPreferences entry={entry} />
 
-        {conversation.type === 'group' && (
-          <MemberSection cid={cid} members={members} profiles={profiles} myRole={myRole} onAction={group} onConfirm={setConfirm} />
+        {conversation.type === 'group' && canChangePermissions(myRole) && (
+          <Section title="Permissions">
+            <PermissionsEditor value={conversation.permissions} onChange={(permissions) => group({ action: 'permissions', permissions })} />
+          </Section>
         )}
 
-        <Section title="Shared"><SharedMedia cid={cid} /></Section>
+        {conversation.type === 'group' && canManageInvites(myRole) && <InviteLinks cid={cid} />}
+
+        {conversation.type === 'group' && (
+          <MemberSection members={members} profiles={profiles} myRole={myRole} canAdd={canAddMembers(myRole, conversation.permissions)} onAction={group} onConfirm={setConfirm} />
+        )}
+
+        <Section title="Shared"><SharedMedia cid={cid} state={state} onShow={onJump} /></Section>
 
         {conversation.type !== 'saved' && <Section title={conversation.type === 'group' ? 'Membership' : 'Privacy'}>
           {conversation.type === 'group' ? (
@@ -186,11 +175,11 @@ function MemberRow({ member, profile, self, trailing }: { member: Member; profil
   );
 }
 
-function MemberSection({ cid, members, profiles, myRole, onAction, onConfirm }: {
-  cid: string;
+function MemberSection({ members, profiles, myRole, canAdd, onAction, onConfirm }: {
   members: Member[];
   profiles: Record<string, PublicProfile | null>;
   myRole: Member['role'];
+  canAdd: boolean;
   onAction: (a: GroupAction) => Promise<unknown>;
   onConfirm: (c: Confirm) => void;
 }) {
@@ -199,7 +188,11 @@ function MemberSection({ cid, members, profiles, myRole, onAction, onConfirm }: 
   const [selected, setSelected] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState<{ anchor: Anchor; items: MenuItem[] } | null>(null);
+  const [find, setFind] = useState('');
   const order = { owner: 0, admin: 1, member: 2 };
+  const listed = [...members]
+    .filter((m) => !find.trim() || matchesSearch(`${profiles[m.uid]?.displayName ?? ''} ${profiles[m.uid]?.username ?? ''}`, find))
+    .sort((a, b) => order[a.role] - order[b.role] || a.joinedAt - b.joinedAt);
   const run = (a: GroupAction) => onAction(a).catch((e) => toastError(e));
 
   const itemsFor = (m: Member, name: string): MenuItem[] => [
@@ -217,7 +210,7 @@ function MemberSection({ cid, members, profiles, myRole, onAction, onConfirm }: 
   ];
 
   return (
-    <Section title={`Members · ${members.length}`} action={canAddMembers(myRole) && (
+    <Section title={`Members · ${members.length}`} action={canAdd && (
       <Button variant="ghost" size="sm" aria-expanded={adding} onClick={() => { setAdding(!adding); setSelected([]); }}>{adding ? 'Cancel' : 'Add'}</Button>
     )}>
       {adding && (
@@ -231,8 +224,13 @@ function MemberSection({ cid, members, profiles, myRole, onAction, onConfirm }: 
           }}>Add to group</Button>
         </div>
       )}
-      <ul aria-label={`Members of group ${cid}`}>
-        {[...members].sort((a, b) => order[a.role] - order[b.role] || a.joinedAt - b.joinedAt).map((m) => {
+      {members.length > 6 && (
+        <input type="search" className="field my-1.5 !min-h-9 !py-1.5" placeholder="Search members" aria-label="Search members" value={find}
+          onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && find) { e.stopPropagation(); setFind(''); } }} />
+      )}
+      {listed.length === 0 && find.trim() && <p className="py-3 text-center text-[13.5px] text-faint">No member matches “{find.trim()}”.</p>}
+      <ul aria-label="Group members">
+        {listed.map((m) => {
           const profile = profiles[m.uid];
           if (!profile) return null;
           const items = m.uid === uid ? [] : itemsFor(m, profile.displayName);

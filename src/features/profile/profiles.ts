@@ -10,6 +10,7 @@ import type { PublicProfile } from '@/types/models';
 export const toProfile = (uid: string, d: DocumentData): PublicProfile => ({
   uid, username: d.username, displayName: d.displayName, bio: d.bio ?? '', avatarUrl: d.avatarUrl ?? null,
   discoverable: typeof d.discoverable === 'boolean' ? d.discoverable : undefined,
+  ...(d.bioVisibility === 'contacts' ? { bioVisibility: 'contacts' as const } : {}),
 });
 
 const TTL_MS = 10 * 60_000;

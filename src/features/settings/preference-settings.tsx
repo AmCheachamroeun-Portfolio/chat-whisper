@@ -3,31 +3,24 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { ConfirmDialog } from '@/components/ui/dialog';
 import { Switch } from '@/components/ui/field';
 import { Spinner } from '@/components/ui/spinner';
 import { EmptyState } from '@/components/ui/states';
 import { useSession } from '@/features/auth/session';
-import { purgeAndReload } from '@/features/auth/sign-out';
-import { localStore, stopOutbox, useOutbox } from '@/features/chat/outbox';
 import { useBlocked, usePersonActions } from '@/features/contacts/hooks';
 import { PersonRow } from '@/features/contacts/person-row';
+import { PushSetting } from '@/features/notifications/push-setting';
 import { notificationPermission } from '@/features/notifications/watcher';
 import { displayNameOf, loadProfile, useProfiles } from '@/features/profile/profiles';
 import { openShortcutHelp } from '@/features/shortcuts/store';
 import { api } from '@/services/api';
 import { toastError } from '@/stores/toast';
-import type { Preferences } from '@/types/models';
-import { formatBytes } from '@/utils/format';
+import { cn } from '@/utils/cn';
 import { AppearanceControls } from './appearance-controls';
+import { AppearanceSyncSetting } from './appearance-sync-setting';
+import { Toggle } from './preference-toggle';
 import { savePreference } from './preferences';
 import { Group, SettingsPage } from './settings-nav';
-
-function Toggle({ name, label, description }: { name: keyof Preferences; label: string; description?: string }) {
-  const value = useSession((s) => s.preferences[name]);
-  const ready = useSession((s) => s.preferencesLoaded);
-  return <Switch label={label} description={description} checked={value} disabled={!ready} onChange={(v) => savePreference(name, v)} />;
-}
 
 function DiscoverableToggle() {
   const profile = useSession((s) => s.profile);
@@ -42,6 +35,32 @@ function DiscoverableToggle() {
         catch (e) { toastError(e); }
         finally { setSaving(false); }
       }} />
+  );
+}
+
+function BioVisibilityChoice() {
+  const profile = useSession((s) => s.profile);
+  const [saving, setSaving] = useState<'everyone' | 'contacts' | null>(null);
+  const current = saving ?? (profile?.bioVisibility === 'contacts' ? 'contacts' : 'everyone');
+  const choose = async (bioVisibility: 'everyone' | 'contacts') => {
+    setSaving(bioVisibility);
+    try { await api('/api/profile', { method: 'PATCH', body: { bioVisibility } }); await loadProfile(profile!.uid, true); }
+    catch (e) { toastError(e); }
+    finally { setSaving(null); }
+  };
+  return (
+    <div className="py-3.5">
+      <p id="bio-visibility" className="font-medium">Who can see your About text</p>
+      <p className="mt-0.5 text-[13.5px] text-faint">“My contacts” means people you have added. The database itself refuses everyone else.</p>
+      <div role="radiogroup" aria-labelledby="bio-visibility" className="mt-2.5 grid grid-cols-2 gap-1 rounded-full bg-hover p-[3px]">
+        {(['everyone', 'contacts'] as const).map((value) => (
+          <label key={value} className={cn('flex h-9 cursor-pointer items-center justify-center rounded-full text-[14px] font-medium has-focus-visible:outline-2 has-focus-visible:outline-accent-text', current === value ? 'bg-surface shadow-bubble' : 'text-muted')}>
+            <input type="radio" name="bio-visibility" className="sr-only" checked={current === value} disabled={!profile || !!saving} onChange={() => void choose(value)} />
+            {value === 'everyone' ? 'Everyone' : 'My contacts'}
+          </label>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -62,8 +81,9 @@ export function PrivacySettings() {
       <Group title="Profile">
         <div className="divide-y divide-line">
           <DiscoverableToggle />
+          <BioVisibilityChoice />
         </div>
-        <p className="pb-4 text-[14px] text-muted">People who already share a conversation with you can still see your name, photo and about text. Your email is never shown.</p>
+        <p className="pb-4 text-[14px] text-muted">Signed-in people who know your account, such as anyone you share a conversation with, can still see your name and photo. Your email is never shown.</p>
       </Group>
       <p className="text-[14px]"><Link href="/settings/blocked" className="font-medium text-accent-text">Manage blocked people</Link></p>
       <p className="text-[13px] text-faint">Messages are protected in transit and access is restricted to conversation members. ChatWhisper does not use end-to-end encryption.</p>
@@ -87,7 +107,7 @@ export function NotificationSettings() {
             description={
               permission === 'unsupported' ? 'This browser doesn’t support notifications.'
                 : permission === 'denied' ? 'Blocked by your browser. Allow notifications for this site in browser settings.'
-                : 'Shown while ChatWhisper is open in a background tab. Nothing is delivered after you close it.'
+                : 'Shown while ChatWhisper is open in a background tab. For delivery after closing it, use push below.'
             }
             onChange={async (on) => {
               if (on && notificationPermission() !== 'granted') {
@@ -100,7 +120,10 @@ export function NotificationSettings() {
           <Toggle name="messagePreviews" label="Show message text" description="Include the message in alerts and notifications." />
         </div>
       </Group>
-      <p className="text-[13px] text-faint">To silence one conversation, mute it from the chat list or its details panel.</p>
+      <Group title="When ChatWhisper is closed">
+        <PushSetting />
+      </Group>
+      <p className="text-[13px] text-faint">To silence one conversation, mute it from the chat list or its details panel. “Show message text” also applies to push notifications.</p>
     </SettingsPage>
   );
 }
@@ -109,6 +132,7 @@ export function AppearanceSettings() {
   return (
     <SettingsPage title="Appearance">
       <AppearanceControls />
+      <AppearanceSyncSetting />
       <Group title="Typing">
         <Toggle name="enterToSend" label="Press Enter to send" description="Shift+Enter adds a line. When off, use Ctrl or ⌘ with Enter. On touch screens, use the send button." />
       </Group>
@@ -118,39 +142,6 @@ export function AppearanceSettings() {
           <Button variant="secondary" size="sm" onClick={openShortcutHelp}>View shortcuts</Button>
         </div>
       </Group>
-    </SettingsPage>
-  );
-}
-
-export function StorageSettings() {
-  const unsent = useOutbox((s) => s.items.length);
-  const [usage, setUsage] = useState<number | null>(null);
-  const [confirm, setConfirm] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [persistent, setPersistent] = useState(true);
-  useEffect(() => {
-    void navigator.storage?.estimate().then((e) => setUsage(e.usage ?? null));
-    void localStore().then((store) => setPersistent(store.persistent));
-  }, []);
-
-  return (
-    <SettingsPage title="Media & storage">
-      <Group title="Media">
-        <Toggle name="autoLoadImages" label="Load photos automatically" description="Turn off to save data. Tap a photo to load it." />
-      </Group>
-      <Group title="This device">
-        <div className="py-4">
-          <p className="text-[14px] text-muted">
-            Recent conversations, drafts and unsent messages are kept on this device so ChatWhisper opens quickly and works briefly offline.
-            {usage !== null && <> This site is using about {formatBytes(usage)}.</>}
-          </p>
-          {!persistent && <p role="status" className="mt-2 text-[13.5px] text-danger">Local storage is unavailable, so drafts and unsent messages last only until you close this tab.</p>}
-          <Button variant="secondary" size="sm" className="mt-4" onClick={() => setConfirm(true)}>Clear cached data</Button>
-        </div>
-      </Group>
-      <ConfirmDialog open={confirm} title="Clear cached data?" confirmLabel="Clear" loading={busy} onClose={() => setConfirm(false)}
-        body={<>Cached messages and drafts on this device will be removed and the app will reload. Messages on the server are not affected.{unsent > 0 && <strong className="mt-2 block text-danger">{unsent} unsent {unsent === 1 ? 'message' : 'messages'} will be lost.</strong>}</>}
-        onConfirm={async () => { setBusy(true); await stopOutbox(true); await purgeAndReload('/chats'); }} />
     </SettingsPage>
   );
 }

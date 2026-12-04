@@ -12,6 +12,7 @@ export function systemText(message: Message, uid: string, profiles: Record<strin
     case 'group_created': return `${actor} created the group`;
     case 'member_added': return `${actor} added ${target}`;
     case 'member_removed': return `${actor} removed ${target}`;
+    case 'member_joined': return `${subject} joined with an invite link`;
     case 'member_left': return `${actor} left the group`;
     case 'role_admin': return `${subject} ${isYou ? 'are' : 'is'} now an admin`;
     case 'role_member': return `${subject} ${isYou ? 'are' : 'is'} no longer an admin`;

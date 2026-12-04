@@ -8,6 +8,7 @@ import { displayNameOf, loadProfile } from '@/features/profile/profiles';
 import { APP_NAME } from '@/lib/constants';
 import { toast } from '@/stores/toast';
 import { newAlerts } from './alerts';
+import { pushEnabledHere } from './push';
 
 export const notificationPermission = (): NotificationPermission | 'unsupported' =>
   typeof Notification === 'undefined' ? 'unsupported' : Notification.permission;
@@ -42,11 +43,12 @@ export function useAlerts() {
         const sender = entry.conversation.type === 'group'
           ? displayNameOf(await loadProfile(alert.lastMessage!.senderId))
           : null;
-        const body = preferences.messagePreviews ? `${sender ? `${sender}: ` : ''}${alert.lastMessage!.text}` : 'New message';
+        const body = preferences.messagePreviews && !entry.state.hidePreview ? `${sender ? `${sender}: ` : ''}${alert.lastMessage!.text}` : 'New message';
         const href = `/chats/${alert.conversationId}`;
         if (document.visibilityState === 'visible') {
           if (preferences.inAppAlerts) toast(`${entry.title} — ${body}`, href);
-        } else if (preferences.browserNotifications && notificationPermission() === 'granted') {
+        } else if (preferences.browserNotifications && notificationPermission() === 'granted' && !pushEnabledHere(uid)) {
+          // With push on, the service worker shows this one; two would be noise.
           try {
             const note = new Notification(entry.title, { body, tag: alert.conversationId, icon: '/icon.svg' });
             note.onclick = () => { window.focus(); router.push(href); note.close(); };

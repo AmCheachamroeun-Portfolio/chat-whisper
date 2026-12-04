@@ -26,11 +26,19 @@ One-to-one and group conversations. Background: [[docs · ARCHITECTURE]], [[docs
 | Delete | Server: [[server · services · messages.ts|messages service]]. Soft delete, quoted copies in replies are scrubbed, then the file is released |
 | Forward | Server: same service, so both memberships are checked |
 | Pin, unpin | Server: `setPinned` in the same service; messages stay in place and only IDs are stored |
+| Delete for me | Direct write: the ID joins `hidden` in your conversation settings (at most 500) |
+
+Selecting several: [[features · chat · use-selection.ts|use-selection]], [[features · chat · selection-bar.tsx|selection-bar]]. Finding an older message: [[features · chat · use-seek.ts|use-seek]] and [[features · chat · jump-request.ts|jump-request]].
+
+## Per-conversation choices
+
+[[features · conversations · conversation-preferences.tsx|conversation-preferences]]: timed mute, clear history for me, wallpaper, hide notification text. Export: [[features · conversations · export-format.ts|export-format]].
 
 ## Groups
 
 - Create and manage: [[server · services · groups.ts|groups service]]
-- Role permissions: [[features · groups · permissions.ts|permissions.ts]]
+- Role and group permissions (who may send, edit, add, pin): [[features · groups · permissions.ts|permissions.ts]], enforced again in the rules and server
+- Invite links: [[server · services · invites.ts|invites]]. Only a hash of the secret is stored; removal records stop removed people rejoining
 - Shared server helpers, system messages and notifications: [[server · services · shared.ts|shared.ts]]
 - Direct conversations get a fixed ID per pair of people: [[server · services · conversations.ts|conversations service]]
 

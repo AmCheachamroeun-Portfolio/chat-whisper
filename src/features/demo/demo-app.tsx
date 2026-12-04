@@ -5,10 +5,11 @@ import Link from 'next/link';
 import { useCallback, useState } from 'react';
 import { LogoMark } from '@/components/shared/logo';
 import { buttonClass, IconButton } from '@/components/ui/button';
-import { ConfirmDialog, Dialog } from '@/components/ui/dialog';
+import { Dialog } from '@/components/ui/dialog';
 import { ContextMenu, type Anchor, type MenuItem } from '@/components/ui/menu';
 import { EmptyState } from '@/components/ui/states';
-import { filterConversations, firstUnreadId, type ConversationFilter } from '@/features/chat/model';
+import { DeleteDialog } from '@/features/chat/delete-dialog';
+import { filterConversations, firstUnreadId, type ConversationFilter, type ConversationSort } from '@/features/chat/model';
 import { ConversationRow } from '@/features/conversations/conversation-row';
 import { ListFrame, NEW_BUTTON } from '@/features/conversations/list-frame';
 import { MediaProvider } from '@/features/media/media-context';
@@ -17,9 +18,11 @@ import { ShortcutHint } from '@/features/shortcuts/shortcut-hint';
 import { ShortcutLayer } from '@/features/shortcuts/shortcut-layer';
 import { openShortcutHelp } from '@/features/shortcuts/store';
 import { useViewportHeight } from '@/hooks/use-viewport-height';
+import { toast } from '@/stores/toast';
 import type { Message } from '@/types/models';
 import { cn } from '@/utils/cn';
 import { formatListTime } from '@/utils/format';
+import { DemoForward } from './demo-forward';
 import { DemoThread } from './demo-thread';
 import { createDemo, DEMO_PROFILES, DEMO_UID, updateChat, type DemoChat } from './model';
 import { useDemoActions } from './use-demo-actions';
@@ -30,14 +33,16 @@ export function DemoApp() {
   const [openId, setOpenId] = useState<string | null>(() => (window.matchMedia('(min-width: 48rem)').matches ? 'hikers' : null));
   const [filter, setFilter] = useState<ConversationFilter>('all');
   const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<ConversationSort>('recent');
   const [menu, setMenu] = useState<{ chat: DemoChat; anchor: Anchor } | null>(null);
   const [appearance, setAppearanceOpen] = useState(false);
   const [removing, setRemoving] = useState<{ chatId: string; message: Message } | null>(null);
+  const [forwarding, setForwarding] = useState<Message | null>(null);
   const actions = useDemoActions(setChats, openId);
   useViewportHeight();
 
   const open = chats.find((c) => c.conversation.id === openId);
-  const visible = filterConversations(chats, filter, query) as DemoChat[];
+  const visible = filterConversations(chats, filter, query, sort);
 
   const select = useCallback((id: string) => setOpenId(id), []);
 
@@ -72,7 +77,7 @@ export function DemoApp() {
 
         <div className="flex min-h-0 flex-1 pt-2 md:gap-2.5 md:p-2.5">
           <div className={cn('w-full min-w-0 md:w-[18.75rem] md:shrink-0 xl:w-[21rem]', open && 'hidden md:block')}>
-            <ListFrame query={query} onQuery={setQuery} filter={filter} onFilter={setFilter}
+            <ListFrame query={query} onQuery={setQuery} filter={filter} onFilter={setFilter} sort={sort} onSort={setSort}
               action={(
                 <div className="flex gap-1.5">
                   <IconButton label="Keyboard shortcuts" className="pointer-coarse:hidden" onClick={openShortcutHelp}><Keyboard className="size-5" strokeWidth={1.75} /></IconButton>
@@ -88,7 +93,7 @@ export function DemoApp() {
                   {visible.map((chat) => {
                     const id = chat.conversation.id;
                     const last = chat.conversation.lastMessage;
-                    const prefix = !last ? '' : last.senderId === DEMO_UID ? 'You: ' : chat.conversation.type === 'group' ? `${DEMO_PROFILES[last.senderId]!.displayName.split(' ')[0]}: ` : '';
+                    const prefix = !last || chat.conversation.type === 'saved' ? '' : last.senderId === DEMO_UID ? 'You: ' : chat.conversation.type === 'group' ? `${DEMO_PROFILES[last.senderId]!.displayName.split(' ')[0]}: ` : '';
                     return (
                       <li key={id}>
                         <ConversationRow
@@ -96,6 +101,7 @@ export function DemoApp() {
                           preview={last ? prefix + last.text : 'No messages yet'} time={formatListTime(chat.conversation.lastActivityAt)}
                           unread={openId === id ? 0 : chat.unread} markedUnread={chat.state.markedUnread} pinned={chat.state.pinned}
                           muted={chat.state.muted} archived={chat.state.archived} online={chat.peerId === 'mina'} selected={openId === id}
+                          saved={chat.conversation.type === 'saved'}
                           onContextMenu={(e) => { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); setMenu({ chat, anchor: { x: e.clientX || r.left + 60, y: e.clientY || r.top + 30 } }); }}
                         />
                       </li>
@@ -110,7 +116,7 @@ export function DemoApp() {
               <DemoThread
                 key={open.conversation.id} chat={open} actions={actions}
                 initialUnread={firstUnreadId(open.messages, open.reads.find((r) => r.uid === DEMO_UID)!.lastReadAt, DEMO_UID, open.unread)}
-                onBack={() => setOpenId(null)} onDelete={(message) => setRemoving({ chatId: open.conversation.id, message })}
+                onBack={() => setOpenId(null)} onDelete={(message) => setRemoving({ chatId: open.conversation.id, message })} onForward={setForwarding}
               />
             ) : (
               <div className="panel-chat flex flex-1 flex-col items-center justify-center">
@@ -127,9 +133,13 @@ export function DemoApp() {
           <div className="space-y-5"><AppearanceControls /></div>
         </Dialog>
       )}
-      <ConfirmDialog open={!!removing} title="Delete message?" confirmLabel="Delete for everyone" onClose={() => setRemoving(null)}
-        body="In the app this removes the message and any attachment for everyone in the conversation."
-        onConfirm={() => { actions.remove(removing!.chatId, removing!.message.id); setRemoving(null); }} />
+      {removing && (
+        <DeleteDialog count={1} busy={null} canForEveryone={removing.message.senderId === DEMO_UID && !removing.message.deletedAt}
+          onClose={() => setRemoving(null)}
+          onForMe={() => { actions.hide(removing.chatId, removing.message.id); setRemoving(null); }}
+          onForEveryone={() => { actions.remove(removing.chatId, removing.message.id); setRemoving(null); }} />
+      )}
+      {forwarding && <DemoForward chats={chats} onClose={() => setForwarding(null)} onForward={(targets) => { actions.forward(forwarding, targets); setForwarding(null); toast('Forwarded in the demo'); }} />}
       <ShortcutLayer home="/demo" />
     </MediaProvider>
   );

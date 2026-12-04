@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowDown, Copy, CornerUpRight, MoreHorizontal, Pencil, Pin, PinOff, Reply, RotateCcw, SmilePlus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, CheckSquare, Copy, CornerUpRight, MoreHorizontal, Pencil, Pin, PinOff, Reply, RotateCcw, SmilePlus, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Avatar } from '@/components/ui/avatar';
 import { ContextMenu, type Anchor, type MenuItem } from '@/components/ui/menu';
@@ -13,6 +13,7 @@ import { REACTIONS } from '@/lib/constants';
 import { toast, toastError } from '@/stores/toast';
 import type { Attachment, Conversation, Member, Message, PublicProfile, Receipt } from '@/types/models';
 import { cn } from '@/utils/cn';
+import { scrollMotion } from '@/utils/motion';
 import { formatDayLabel } from '@/utils/format';
 import { MessageBubble } from './message-bubble';
 import { copyText } from '@/utils/clipboard';
@@ -52,6 +53,18 @@ export interface MessageListProps {
   onReact: (m: Message, emoji: string | null) => Promise<unknown>;
   onRetry: (id: string) => void;
   onDiscard: (id: string) => void;
+  /** False in a group where only admins may post. */
+  canSend?: boolean;
+  /** Whether messages can be removed from your own view, which anyone may do. */
+  canHide?: boolean;
+  /** Present while messages are being selected. */
+  selection?: { ids: ReadonlySet<string>; toggle: (m: Message) => void };
+  onSelect?: (m: Message) => void;
+  /** Fetches history until a referenced message is on screen. */
+  onSeek?: (id: string) => void;
+  /** Unread messages begin further back than what is loaded. */
+  unreadEarlier?: boolean;
+  onSeekUnread?: () => void;
 }
 
 /** Fills its parent; headers and the composer float over it, using the inset variables. */
@@ -69,6 +82,9 @@ export function MessageList(p: MessageListProps) {
   const previous = useRef<{ firstId?: string; lastId?: string; height: number }>({ height: 0 });
   const [away, setAway] = useState(false);
   const [fresh, setFresh] = useState(0);
+  const [unreadAbove, setUnreadAbove] = useState(false);
+  const [unreadSeen, setUnreadSeen] = useState(false);
+  const canSend = p.canSend ?? true;
   const [highlight, setHighlight] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ message: Message; anchor: Anchor } | null>(null);
   const [viewer, setViewer] = useState<string | null>(null);
@@ -83,11 +99,21 @@ export function MessageList(p: MessageListProps) {
 
   const toBottom = useCallback((smooth = false) => {
     const el = scroller.current;
-    el?.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+    el?.scrollTo({ top: el.scrollHeight, behavior: smooth ? scrollMotion() : 'auto' });
   }, []);
+
+  const checkMarker = () => {
+    const el = scroller.current!;
+    const marker = el.querySelector<HTMLElement>('[data-unread-marker]');
+    const above = !!marker && marker.offsetTop + marker.offsetHeight < el.scrollTop;
+    // Reaching the marker once is enough; the shortcut does not come back.
+    if (marker && !above && marker.offsetTop < el.scrollTop + el.clientHeight) setUnreadSeen(true);
+    setUnreadAbove(above);
+  };
 
   const onScroll = () => {
     const el = scroller.current!;
+    checkMarker();
     const bottom = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM_PX;
     if (bottom !== atBottom.current) {
       atBottom.current = bottom;
@@ -109,6 +135,7 @@ export function MessageList(p: MessageListProps) {
       const covered = parseFloat(getComputedStyle(content.current!).paddingTop) || 0;
       if (marker) el.scrollTop = marker.offsetTop - covered - 16;
       else el.scrollTop = el.scrollHeight;
+      requestAnimationFrame(() => { if (scroller.current) checkMarker(); });
       const bottom = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM_PX;
       atBottom.current = bottom;
       onBottomChange(bottom);
@@ -139,20 +166,24 @@ export function MessageList(p: MessageListProps) {
 
   useEffect(() => { if (p.scrollSignal) toBottom(); }, [p.scrollSignal, toBottom]);
 
+  const { onSeek } = p;
   const jump = useCallback((id: string) => {
     const node = document.getElementById(`m-${id}`);
-    if (!node) return toast('That message is further back. Scroll up to load it.');
-    node.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if (!node) return onSeek ? onSeek(id) : toast('That message is further back. Scroll up to load it.');
+    atBottom.current = false; // a size change must not pull the view back to the end
+    node.scrollIntoView({ block: 'center', behavior: scrollMotion() });
     setHighlight(id);
     setTimeout(() => setHighlight((h) => (h === id ? null : h)), 1600);
-  }, []);
+  }, [onSeek]);
 
+  const jumper = useRef(jump);
+  useEffect(() => { jumper.current = jump; });
   useEffect(() => {
     if (!p.jumpTo) return;
     const id = p.jumpTo.id;
-    const frame = requestAnimationFrame(() => jump(id));
+    const frame = requestAnimationFrame(() => jumper.current(id));
     return () => cancelAnimationFrame(frame);
-  }, [p.jumpTo, jump]);
+  }, [p.jumpTo]);
 
   const react = (m: Message, emoji: string) =>
     p.onReact(m, m.reactions[uid] === emoji ? null : emoji)
@@ -171,23 +202,30 @@ export function MessageList(p: MessageListProps) {
     }
     const own = m.senderId === uid;
     const sent = !m.pending;
+    const select = sent && !!p.onSelect && { label: 'Select', icon: CheckSquare, onSelect: () => p.onSelect!(m) };
+    if (m.deletedAt !== null) {
+      return [select, !!p.canHide && { label: 'Delete', icon: Trash2, danger: true, onSelect: () => p.onDelete(m) }]
+        .filter((i): i is MenuItem => !!i);
+    }
     const senderRole = p.members.find((x) => x.uid === m.senderId)?.role ?? null;
     const forward = p.onForward;
     const items: Array<MenuItem | false> = [
-      sent && !p.conversation.locked && { label: 'Reply', icon: Reply, onSelect: () => p.onReply(m) },
+      sent && !p.conversation.locked && canSend && { label: 'Reply', icon: Reply, onSelect: () => p.onReply(m) },
       !!m.text && { label: 'Copy text', icon: Copy, onSelect: () => void copy(m.text) },
       sent && !!forward && { label: 'Forward', icon: CornerUpRight, onSelect: () => forward!(m) },
       sent && !!p.onPin && p.canPin && !p.conversation.locked && m.type !== 'system' && (p.pinnedIds.has(m.id)
         ? { label: 'Unpin', icon: PinOff, onSelect: () => p.onPin!(m, false) }
         : { label: 'Pin', icon: Pin, onSelect: () => p.onPin!(m, true) }),
       sent && own && !p.conversation.locked && m.type !== 'voice' && { label: 'Edit', icon: Pencil, onSelect: () => p.onEdit(m) },
-      sent && (own || (group && canModerateMessage(myRole, senderRole))) && { label: 'Delete', icon: Trash2, danger: true, onSelect: () => p.onDelete(m) },
+      select,
+      sent && (!!p.canHide || own || (group && canModerateMessage(myRole, senderRole))) && { label: 'Delete', icon: Trash2, danger: true, onSelect: () => p.onDelete(m) },
     ];
     return items.filter((i): i is MenuItem => !!i);
   };
 
   const openMenu = (message: Message, x: number, y: number) => {
-    if (message.deletedAt === null) setMenu({ message, anchor: { x, y } });
+    if (p.selection) return;
+    if (message.deletedAt === null || p.canHide) setMenu({ message, anchor: { x, y } });
   };
 
   const divider = 'rounded-full bg-surface/85 px-3 py-1 text-[12px] font-medium shadow-bubble';
@@ -214,15 +252,31 @@ export function MessageList(p: MessageListProps) {
               return <p key={item.key} id={`m-${item.message.id}`} className="mx-auto mt-3 max-w-[85%] rounded-[12px] bg-surface/70 px-3 py-1 text-center text-[12.5px] text-faint">{systemText(item.message, uid, p.profiles)}</p>;
             }
             const m = item.message;
-            return (
+            const row = (
               <Row
-                key={item.key} message={m} first={item.first} last={item.last} group={group} uid={uid}
+                key={item.key} canHide={!!p.canHide} canReply={canSend} message={m} first={item.first} last={item.last} group={group} uid={uid}
                 profiles={p.profiles} original={m.replyTo ? byId.get(m.replyTo.id) : undefined}
                 delivery={m.senderId === uid ? deliveryFor(m) : undefined}
                 highlighted={highlight === m.id} canAct={!m.pending && !p.conversation.locked}
                 onMenu={openMenu} onReact={react} onJump={jump} onReply={p.onReply} onOpenImage={(a: Attachment) => setViewer(a.mediaId)}
                 onRetry={p.onRetry} onDiscard={p.onDiscard}
               />
+            );
+            if (!p.selection) return row;
+            const selectable = !m.pending && !m.failed;
+            const checked = p.selection.ids.has(m.id);
+            const who = m.senderId === uid ? 'You' : displayNameOf(p.profiles[m.senderId]);
+            const toggle = () => { if (selectable) p.selection!.toggle(m); };
+            return (
+              <div key={item.key} role="checkbox" aria-checked={checked} aria-disabled={!selectable} tabIndex={0}
+                aria-label={`${who}: ${m.deletedAt ? 'Message deleted' : previewText(m.type, m.text, m.attachment?.name)}`}
+                onClick={toggle} onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); toggle(); } }}
+                className={cn('relative -mx-2 cursor-pointer rounded-[16px] py-px pr-2 pl-10 transition-colors', checked ? 'bg-accent-soft' : 'hover:bg-hover')}>
+                <span aria-hidden="true" className={cn('absolute bottom-2.5 left-2.5 flex size-5 items-center justify-center rounded-full border-[1.5px]', checked ? 'border-accent bg-accent text-accent-ink' : 'border-line-strong bg-surface', !selectable && 'opacity-40')}>
+                  {checked && <Check className="size-3" strokeWidth={3} />}
+                </span>
+                <div inert>{row}</div>
+              </div>
             );
           })}
           {p.typing && (
@@ -234,6 +288,19 @@ export function MessageList(p: MessageListProps) {
           )}
         </div>
       </div>
+
+      {p.unreadFrom && !unreadSeen && (unreadAbove || p.unreadEarlier) && (
+        <button type="button"
+          onClick={() => {
+            if (p.unreadEarlier && p.onSeekUnread) p.onSeekUnread();
+            else scroller.current?.querySelector<HTMLElement>('[data-unread-marker]')?.scrollIntoView({ block: 'center', behavior: scrollMotion() });
+            setUnreadSeen(true);
+          }}
+          style={{ top: 'calc(var(--top-inset, 0px) + 8px)' }}
+          className="glass-strong animate-drop absolute left-1/2 z-10 flex h-9 -translate-x-1/2 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold whitespace-nowrap">
+          <ArrowUp className="size-4 text-accent-text" />Jump to first unread
+        </button>
+      )}
 
       {away && (
         <button type="button" onClick={() => { toBottom(true); setFresh(0); }}
@@ -248,7 +315,7 @@ export function MessageList(p: MessageListProps) {
       {menu && (
         <ContextMenu
           anchor={menu.anchor} label="Message actions" items={itemsFor(menu.message)} onClose={() => setMenu(null)}
-          header={!menu.message.pending && !p.conversation.locked ? (
+          header={!menu.message.pending && !menu.message.deletedAt && !p.conversation.locked ? (
             <div className="mb-1 flex gap-0.5 border-b border-line pb-1.5">
               {REACTIONS.map((emoji) => (
                 <button key={emoji} type="button" role="menuitem" tabIndex={-1} aria-label={`React ${emoji}`}
@@ -266,7 +333,8 @@ export function MessageList(p: MessageListProps) {
   );
 }
 
-function Row({ message: m, first, last, group, uid, profiles, original, delivery, highlighted, canAct, onMenu, onReact, onJump, onReply, onOpenImage, onRetry, onDiscard }: {
+function Row({ canHide, canReply, message: m, first, last, group, uid, profiles, original, delivery, highlighted, canAct, onMenu, onReact, onJump, onReply, onOpenImage, onRetry, onDiscard }: {
+  canHide: boolean; canReply: boolean;
   message: Message; first: boolean; last: boolean; group: boolean; uid: string;
   profiles: Record<string, PublicProfile | null>;
   original: Message | undefined;
@@ -323,11 +391,11 @@ function Row({ message: m, first, last, group, uid, profiles, original, delivery
           ))}
         </div>
       )}
-      actions={m.deletedAt === null && (
+      actions={(m.deletedAt === null || canHide) && (
         // Revealed on hover or keyboard focus; touch users long-press the message.
         <div className={cn('flex shrink-0 rounded-full bg-surface/90 p-0.5 opacity-0 shadow-bubble transition-opacity group-hover/message:opacity-100 focus-within:opacity-100 pointer-coarse:sr-only', own && 'flex-row-reverse')}>
-          {canAct && <button type="button" aria-label="Reply" className={action} onClick={() => onReply(m)}><Reply className="size-4" /></button>}
-          {canAct && <button type="button" aria-label="Add reaction" className={action} onClick={(e) => below(e.currentTarget)}><SmilePlus className="size-4" /></button>}
+          {canAct && canReply && m.deletedAt === null && <button type="button" aria-label="Reply" className={action} onClick={() => onReply(m)}><Reply className="size-4" /></button>}
+          {canAct && m.deletedAt === null && <button type="button" aria-label="Add reaction" className={action} onClick={(e) => below(e.currentTarget)}><SmilePlus className="size-4" /></button>}
           <button type="button" aria-label="More actions" aria-haspopup="menu" className={action} onClick={(e) => below(e.currentTarget)}><MoreHorizontal className="size-4" /></button>
         </div>
       )}

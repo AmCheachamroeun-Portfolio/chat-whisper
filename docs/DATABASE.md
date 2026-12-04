@@ -7,22 +7,31 @@ Types: `src/types/models.ts`. Rules: `firestore.rules`, `database.rules.json`. "
 | Path | Fields | Read | Write |
 | --- | --- | --- | --- |
 | `users/{uid}` | email, preferences (showOnline, showLastSeen, readReceipts, alerts, appearance), createdAt | Self | Self may change only `preferences`; server creates |
-| `users/{uid}/conversationStates/{cid}` | pinned, muted, archived, markedUnread | Self | Self |
+| `users/{uid}/conversationStates/{cid}` | pinned, muted, mutedUntil, archived, markedUnread, clearedAt, hidden (up to 500 message IDs deleted "for me"), wallpaper, hidePreview | Self | Self |
+| `users/{uid}/settings/appearance` | theme, wallpaper, textSize, transparency, motion, density, updatedAt | Self | Self (only when device syncing is on) |
 | `users/{uid}/readStates/{cid}` | readCount, lastReadAt | Self only | Self, only for conversations they belong to, never beyond the message count |
 | `users/{uid}/contacts/{id}` | addedAt | Self | Self (create, delete) |
 | `users/{uid}/blockedUsers/{id}` | createdAt | Self | Server |
 | `users/{uid}/notifications/{id}` | type, conversationId, conversationName, actorId, read, createdAt | Self | Server creates; self marks read or deletes |
-| `publicProfiles/{uid}` | username, displayName, bio, avatarUrl, avatarMediaId, discoverable, createdAt | Verified users. Opening a known profile is allowed; searches are capped at 20 and return only profiles with `discoverable` true | Server |
+| `publicProfiles/{uid}` | username, displayName, bio, bioVisibility, avatarUrl, avatarMediaId, discoverable, createdAt | Verified users. Opening a known profile is allowed; searches are capped at 20 and return only profiles with `discoverable` true | Server |
+| `profileDetails/{uid}` | bio, when limited to contacts (it is then empty on the public profile) | Self; people the owner added as contacts and has not blocked | Server |
 | `usernames/{name}` | uid | Server | Server |
-| `conversations/{cid}` | type (`direct`, `group` or `saved`), memberIds, participants, createdBy, name, description, avatarUrl, avatarMediaId, locked, pins, messageCount, lastMessage, lastActivityAt, createdAt | Members | Server; members update the summary together with a message. `pins` is server-only |
+| `conversations/{cid}` | type (`direct`, `group` or `saved`), memberIds, participants, createdBy, name, description, avatarUrl, avatarMediaId, locked, permissions (send, edit, add, pin: `all` or `admins`), pins, messageCount, lastMessage, lastActivityAt, createdAt | Members | Server; members update the summary together with a message. `pins` is server-only |
 | `conversations/{cid}/members/{uid}` | uid, role, joinedAt, lastSentAt | Conversation members | Server; self updates only the send time. Old `readCount` and `lastReadAt` fields may be removed by their owner but not written |
 | `conversations/{cid}/receipts/{uid}` | lastReadAt | Conversation members | Only that member, and only while their `readReceipts` preference is not false (the rule checks it) |
 | `conversations/{cid}/messages/{mid}` | senderId, type, text, createdAt, editedAt, deletedAt, replyTo, forwarded, attachment, reactions, system | Members | Create, edit and react by rules; delete, forward and system messages by server |
+| `conversations/{cid}/invites/{hash}` | createdBy, createdAt, expiresAt, maxUses, uses, revoked. The ID is a hash of the link's secret | Server | Server |
+| `conversations/{cid}/removed/{uid}` | removedBy, removedAt: stops a removed person returning by link | Server | Server |
+| `pushDevices/{uid}` | devices (up to 5): installation ID and time | Server | Server |
+| `pushTokens/{hash}` | uid: which account a browser belongs to | Server | Server |
+| `pushSent/{cid_mid}` | expiresAt: a message is announced once | Server | Server |
 | `media/{id}` | ownerId, purpose, kind, conversationId, publicId, resourceType, deliveryType, name, mime, bytes, format, width, height, url, status, createdAt | Server | Server |
 | `rateLimits/{uid_action}` | windowStart, count, expiresAt | Server | Server |
 | `mirrorRepairs/{cid}` | uids, requestedAt | Server | Server (written only when a mirror update fails) |
 
-Notification types: `group_added`, `group_removed`, `role_changed`, `ownership`. Message types: `text`, `image`, `file`, `voice`, `system`.
+Notification types: `group_added`, `group_removed`, `role_changed`, `ownership`. Message types: `text`, `image`, `video`, `file`, `voice`, `system`. System events now include `member_joined` (joined by invite link).
+
+All additions are optional fields or new collections, so existing data needs no migration.
 
 ### Design choices
 
@@ -39,7 +48,9 @@ Notification types: `group_added`, `group_removed`, `role_changed`, `ownership`.
 | Query | Index |
 | --- | --- |
 | My conversations: `memberIds` contains me, newest first, 40 per page | Composite `memberIds` + `lastActivityAt` |
-| Shared photos or files: `type` equals, newest first, 24 | Composite `type` + `createdAt` |
+| Shared photos, videos, files or voice (24), and links (text messages, 100): `type` equals, newest first | Composite `type` + `createdAt` |
+| Search older messages and export: newest first, 100 per page (export at most 2,000) | Automatic |
+| Active invite links (at most 50 read) and the group's owner | Automatic |
 | My read positions: `users/{me}/readStates`, up to 500 | Automatic |
 | Receipts in the open chat: `conversations/{cid}/receipts` (one per member, at most 50) | Automatic |
 | Pinned messages in the open chat: message IDs `in` the pin list (at most 5) | Automatic |
@@ -66,4 +77,6 @@ Rules can check these mirrors even though clients cannot read them.
 
 ## On the device
 
-IndexedDB database `chatwhisper-{uid}`: `drafts` (conversationId, text, updatedAt) and `outbox` (id, conversationId, type, text, replyTo, attachment, createdAt, status). Firestore keeps its own cache separately. `localStorage` holds the theme, appearance choices and which account owns the cache.
+IndexedDB database `chatwhisper-{uid}` (version 2): `drafts` (conversationId, text, updatedAt), `outbox` (id, conversationId, type, text, replyTo, attachment, createdAt, status) and `wallpapers` (own pictures). Version 1 databases upgrade by themselves. Firestore keeps its own cache separately.
+
+`localStorage`: `cw:theme`, `cw:appearance`, `cw:appearance-sync`, `cw:sort`, `cw:push` (which account and installation this browser registered), `cw:cache-owner`. `sessionStorage`: `cw:invite` (an invite waiting for sign-in, this tab only). Cache Storage: `cw-static-{build}` (app files) and `cw-meta` (which account notifications may be shown to).

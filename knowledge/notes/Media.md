@@ -1,6 +1,6 @@
 # Media
 
-Photos, files, voice messages and profile pictures, stored in Cloudinary. The API secret stays on the server ([[server · cloudinary.ts|cloudinary.ts]]).
+Photos, videos (up to 25 MB), files, voice messages and profile pictures, stored in Cloudinary. The API secret stays on the server ([[server · cloudinary.ts|cloudinary.ts]]).
 
 ## Upload
 
@@ -15,6 +15,6 @@ Photos, files, voice messages and profile pictures, stored in Cloudinary. The AP
 - Chat attachments are private. [[features · media · media-url.ts|media-url]] asks the server for a short-lived link, after a membership check. Display components get links through [[features · media · media-context.tsx|media-context]], so they do not depend on the server directly. Images are shrunk first by [[features · media · compress.ts|compress]]. Display: [[features · media · message-media.tsx|message-media]], [[features · media · voice-player.tsx|voice-player]].
 - Small previews for lists of photos come from `GET /api/media/{id}/thumbnail`: the server fetches a signed 256 px version from Cloudinary and sends it after the same membership check, so there is no long-lived link.
 - Profile and group pictures are public by design.
-- Deleting a message releases its file; the file is destroyed once nothing else refers to it. Deleting a whole conversation (last member leaves, or account deletion empties it) releases every file recorded for it (`releaseConversationMedia`). Uploads that were never sent are still not cleaned up.
+- Deleting a message releases its file; the file is destroyed once nothing else refers to it. Deleting a whole conversation (last member leaves, or account deletion empties it) releases every file recorded for it (`releaseConversationMedia`). Nothing cleans up uploads automatically; `scripts/cleanup-uploads.mjs` is a preview-first manual tool for uploads that never finished ([[docs · SECURITY]]).
 
 Related: [[Messaging]], [[tests · unit · media-access.test.ts]]

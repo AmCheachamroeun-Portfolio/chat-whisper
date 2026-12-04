@@ -1,8 +1,8 @@
 import 'server-only';
-import { FieldValue } from 'firebase-admin/firestore';
+import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import type { z } from 'zod';
 import {
-  canAddMembers, canEditGroup, canRemoveMember, canSetRole, canTransferOwnership,
+  canAddMembers, canChangePermissions, canEditGroup, canRemoveMember, canSetRole, canTransferOwnership,
 } from '@/features/groups/permissions';
 import { LIMITS } from '@/lib/constants';
 import type { createGroupSchema, GroupAction } from '@/lib/validation/schemas';
@@ -92,6 +92,9 @@ export async function groupAction(uid: string, cid: string, action: GroupAction)
         tx, readStateRef(uid, cid), actorRead!.data(), actorSnap!.data(), conversation.messageCount as number, count,
       );
 
+    // Remembered so an invite link cannot undo a removal. Server-only.
+    const removed = (id: string) => ref.collection('removed').doc(id);
+
     const removeUser = (id: string) => {
       tx.delete(members.doc(id));
       tx.delete(readStateRef(id, cid));
@@ -101,7 +104,7 @@ export async function groupAction(uid: string, cid: string, action: GroupAction)
 
     switch (action.action) {
       case 'update': {
-        if (!canEditGroup(actorRole)) throw forbidden();
+        if (!canEditGroup(actorRole, conversation.permissions)) throw forbidden();
         const patch: Record<string, unknown> = {};
         if (action.name !== undefined) patch.name = action.name;
         if (action.description !== undefined) patch.description = action.description;
@@ -118,7 +121,12 @@ export async function groupAction(uid: string, cid: string, action: GroupAction)
         return { before, after: before, release: replaced ? (conversation.avatarMediaId as string | null) : null };
       }
       case 'addMembers': {
-        if (!canAddMembers(actorRole)) throw forbidden();
+        if (!canAddMembers(actorRole, conversation.permissions)) throw forbidden();
+        // Only an owner or admin may bring back someone who was removed.
+        if (actorRole === 'member') {
+          const marks = invitees.length ? await tx.getAll(...invitees.map((i) => removed(i.uid))) : [];
+          if (marks.some((mark) => mark.exists)) throw forbidden('Only an admin can add back someone who was removed.');
+        }
         const added = invitees.filter((i) => !before.includes(i.uid));
         if (!added.length) return { before, after: before };
         const after = [...before, ...added.map((i) => i.uid)];
@@ -132,6 +140,7 @@ export async function groupAction(uid: string, cid: string, action: GroupAction)
         seenByActor(added.length);
         for (const i of added) {
           tx.set(members.doc(i.uid), newMember(i.uid, 'member'));
+          tx.delete(removed(i.uid));
           // New members start at the end: earlier messages are not "unread" for them.
           tx.set(readStateRef(i.uid, cid), newReadState((conversation.messageCount as number) ?? 0));
           notify(tx, i.uid, { type: 'group_added', ...group });
@@ -146,6 +155,7 @@ export async function groupAction(uid: string, cid: string, action: GroupAction)
         ]);
         tx.update(ref, { memberIds: after, ...summary });
         removeUser(targetId!);
+        tx.set(removed(targetId!), { removedBy: uid, removedAt: Timestamp.now() });
         seenByActor(1);
         notify(tx, targetId!, { type: 'group_removed', ...group });
         return { before, after };
@@ -174,6 +184,15 @@ export async function groupAction(uid: string, cid: string, action: GroupAction)
         tx.update(ref, summary);
         seenByActor(1);
         notify(tx, targetId!, { type: 'ownership', ...group });
+        return { before, after: before };
+      }
+      case 'permissions': {
+        if (!canChangePermissions(actorRole)) throw forbidden('Only the owner can change group permissions.');
+        const summary = writeSystemMessages(tx, ref, uid, [
+          { event: 'group_updated', summary: `${actorName} changed the group permissions` },
+        ]);
+        tx.update(ref, { permissions: action.permissions, ...summary });
+        seenByActor(1);
         return { before, after: before };
       }
       case 'leave': {

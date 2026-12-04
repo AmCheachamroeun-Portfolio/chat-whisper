@@ -2,7 +2,7 @@ import 'server-only';
 import { FieldValue, type DocumentData } from 'firebase-admin/firestore';
 import { FILE_TYPES, LIMITS } from '@/lib/constants';
 import { baseMime, extensionOf, type mediaSignSchema } from '@/lib/validation/schemas';
-import { canEditGroup } from '@/features/groups/permissions';
+import { canEditGroup, canSendMessages } from '@/features/groups/permissions';
 import type { z } from 'zod';
 import { cloudinaryClient } from '../cloudinary';
 import { ApiError, forbidden, notFound } from '../errors';
@@ -16,11 +16,15 @@ async function assertCanUpload(uid: string, input: z.output<typeof mediaSignSche
   const ref = adminDb().collection('conversations').doc(input.conversationId!);
   const [conversation, member] = await adminDb().getAll(ref, ref.collection('members').doc(uid));
   if (!conversation!.data()?.memberIds.includes(uid)) throw forbidden();
-  if (input.purpose === 'attachment' && conversation!.data()!.locked) {
-    throw forbidden("You can't send messages in this conversation.");
+  const data = conversation!.data()!;
+  const role = member!.data()?.role;
+  if (input.purpose === 'attachment') {
+    if (data.locked || (data.type === 'group' && !canSendMessages(role, data.permissions))) {
+      throw forbidden("You can't send messages in this conversation.");
+    }
   }
   if (input.purpose === 'groupAvatar') {
-    if (conversation!.data()!.type !== 'group' || !canEditGroup(member!.data()?.role)) throw forbidden();
+    if (data.type !== 'group' || !role || !canEditGroup(role, data.permissions)) throw forbidden();
   }
 }
 
@@ -30,7 +34,8 @@ export async function signUpload(uid: string, input: z.output<typeof mediaSignSc
   await assertCanUpload(uid, input);
 
   const ref = media().doc();
-  const resourceType = input.kind === 'image' ? 'image' : input.kind === 'voice' ? 'video' : 'raw';
+  // Cloudinary stores both video and audio under its "video" resource type.
+  const resourceType = input.kind === 'image' ? 'image' : input.kind === 'file' ? 'raw' : 'video';
   // Chat attachments are never publicly deliverable. Profile pictures are public by design.
   const deliveryType = input.purpose === 'attachment' ? 'authenticated' : 'upload';
   const extension = input.kind === 'file' ? `.${extensionOf(input.name)}` : '';
@@ -59,6 +64,7 @@ export async function signUpload(uid: string, input: z.output<typeof mediaSignSc
     type: deliveryType,
   };
   if (input.kind === 'image') params.allowed_formats = 'jpg,png,webp,gif';
+  if (input.kind === 'video') params.allowed_formats = 'mp4,webm,mov';
   const signature = sdk.utils.api_sign_request(params, env.CLOUDINARY_API_SECRET);
 
   return {
@@ -72,6 +78,7 @@ const maxBytes = (m: DocumentData) =>
   m.purpose !== 'attachment' ? LIMITS.avatarBytes
     : m.kind === 'image' ? LIMITS.imageBytes
     : m.kind === 'voice' ? LIMITS.voiceBytes
+    : m.kind === 'video' ? LIMITS.videoBytes
     : LIMITS.fileBytes;
 
 export async function destroyAsset(m: DocumentData): Promise<void> {
@@ -144,15 +151,18 @@ const THUMBNAIL_MAX_BYTES = 256 * 1024;
  */
 export async function thumbnailMedia(uid: string, mediaId: string): Promise<Response> {
   const record = await readableAttachment(uid, mediaId);
-  if (record.kind !== 'image') throw notFound();
+  if (record.kind !== 'image' && record.kind !== 'video') throw notFound();
   const { sdk } = cloudinaryClient();
+  const video = record.kind === 'video';
+  const crop = { width: THUMBNAIL_EDGE, height: THUMBNAIL_EDGE, crop: 'fill', gravity: 'auto', quality: 'auto' };
   const source = sdk.url(record.publicId as string, {
-    resource_type: 'image',
+    resource_type: video ? 'video' : 'image',
     type: record.deliveryType,
     sign_url: true,
     secure: true,
     format: 'jpg',
-    transformation: [{ width: THUMBNAIL_EDGE, height: THUMBNAIL_EDGE, crop: 'fill', gravity: 'auto', quality: 'auto' }],
+    // A video's preview is its opening frame.
+    transformation: [video ? { ...crop, start_offset: '0' } : crop],
   });
   let upstream: Response;
   try {

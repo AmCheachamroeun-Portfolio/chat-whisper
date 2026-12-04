@@ -48,7 +48,9 @@ const nextConfig: NextConfig = {
     return [
       { source: '/(.*)', headers: securityHeaders },
       { source: '/api/:path*', headers: [{ key: 'Cache-Control', value: 'private, no-store' }] },
-      ...['chats', 'contacts', 'settings', 'notifications', 'onboarding', 'verify-email'].map((segment) => ({
+      // The worker is re-checked on every visit, or updates could be delayed.
+      { source: '/sw.js', headers: [{ key: 'Cache-Control', value: 'no-cache' }] },
+      ...['chats', 'contacts', 'settings', 'notifications', 'onboarding', 'verify-email', 'invite'].map((segment) => ({
         source: `/${segment}/:path*`,
         headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }],
       })),

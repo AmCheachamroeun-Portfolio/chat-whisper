@@ -40,7 +40,7 @@ export function ConversationRow(p: ConversationRowProps) {
       onClick={p.onSelect && ((e) => { e.preventDefault(); p.onSelect!(); })}
       aria-current={p.selected ? 'page' : undefined}
       className={cn(
-        'flex min-h-[68px] items-center gap-3 rounded-surface px-2.5 py-2.5 transition-colors',
+        'chat-row flex min-h-[68px] items-center gap-3 rounded-surface px-2.5 py-2.5 transition-colors',
         p.selected ? 'row-selected max-md:bg-hover' : 'hover:bg-hover',
       )}
     >

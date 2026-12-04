@@ -13,7 +13,7 @@ export interface OutgoingMessage {
 export interface UploadItem {
   file: Blob;
   name: string;
-  kind: 'image' | 'file' | 'voice';
+  kind: 'image' | 'video' | 'file' | 'voice';
   duration?: number;
 }
 

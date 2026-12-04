@@ -21,6 +21,8 @@ function apply(value: Appearance) {
   root.dataset.text = value.textSize;
   const reduced = value.transparency === 'reduced' || isLowPowerDevice(navigator as Navigator & { deviceMemory?: number });
   root.dataset.transparency = reduced ? 'reduced' : 'auto';
+  root.dataset.motion = value.motion ?? 'auto';
+  root.dataset.density = value.density ?? 'comfortable';
 }
 
 export function setAppearance(patch: Partial<Appearance>) {
@@ -30,9 +32,17 @@ export function setAppearance(patch: Partial<Appearance>) {
   listeners.forEach((listener) => listener());
 }
 
+export const readAppearance = (): Appearance => read();
+
+/** Told after every change. Returns how to stop listening. */
+export function onAppearanceChange(listener: () => void) {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
 export function useAppearance() {
   const value = useSyncExternalStore(
-    (listener) => { listeners.add(listener); return () => void listeners.delete(listener); },
+    onAppearanceChange,
     read,
     () => DEFAULT_APPEARANCE,
   );

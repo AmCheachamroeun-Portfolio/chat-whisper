@@ -58,9 +58,24 @@ export function summarise(chat: DemoChat): DemoChat {
   };
 }
 
+/** A private place for notes: one member, no replies. */
+function savedChat(messages: Message[], now: number): DemoChat {
+  return summarise({
+    peerId: null, avatarUrl: null, title: 'Saved Messages', unread: 0, messages,
+    state: { pinned: false, muted: false, archived: false, markedUnread: false },
+    members: [{ uid: DEMO_UID, role: 'member', joinedAt: now - 9000 * MINUTE }],
+    reads: [{ uid: DEMO_UID, lastReadAt: now }],
+    conversation: {
+      id: 'saved', type: 'saved', memberIds: [DEMO_UID], participants: [], locked: false, pins: [],
+      name: '', description: '', avatarUrl: null, createdBy: DEMO_UID,
+      lastActivityAt: now, messageCount: messages.length, lastMessage: null, hasPendingWrites: false,
+    },
+  });
+}
+
 function chat(options: {
   id: string; title: string; peerId?: string; others: string[]; messages: Message[];
-  unread?: number; pinned?: boolean; muted?: boolean; now: number;
+  unread?: number; pinned?: boolean; muted?: boolean; pins?: string[]; now: number;
 }): DemoChat {
   const { id, title, peerId = null, others, messages, now } = options;
   const unread = options.unread ?? 0;
@@ -76,7 +91,8 @@ function chat(options: {
       uid, lastReadAt: uid === DEMO_UID ? (messages.at(-1 - unread)?.createdAt ?? seenUntil) : seenUntil,
     })),
     conversation: {
-      id, type: peerId ? 'direct' : 'group', memberIds, participants: peerId ? memberIds : [], locked: false, pins: [],
+      id, type: peerId ? 'direct' : 'group', memberIds, participants: peerId ? memberIds : [], locked: false,
+      pins: (options.pins ?? []).map((messageId) => ({ messageId, pinnedBy: others[0]!, pinnedAt: now })),
       name: peerId ? '' : title, description: '', avatarUrl: null, createdBy: others[0]!,
       lastActivityAt: now, messageCount: messages.length, lastMessage: null, hasPendingWrites: false,
     },
@@ -89,7 +105,7 @@ export function createDemo(now: number): DemoChat[] {
   const gate = demoMessage('h4', DEMO_UID, 'Yes. Seven at the north gate works for me.', ago(31), { reactions: { mina: '👍', dara: '👍' } });
   return [
     chat({
-      id: 'hikers', title: 'Weekend hikers', others: ['mina', 'dara', 'jonas'], pinned: true, now,
+      id: 'hikers', title: 'Weekend hikers', others: ['mina', 'dara', 'jonas'], pinned: true, pins: ['h4'], now,
       messages: [
         demoMessage('h1', 'mina', '', ago(day + 90), { type: 'system', system: { event: 'group_created', targetId: null } }),
         demoMessage('h2', 'jonas', '', ago(day + 70), { type: 'image', attachment: picture('ridge-morning.svg', 'demo:ridge-morning'), text: 'The view from last time, in case anyone needs convincing.' }),
@@ -116,6 +132,11 @@ export function createDemo(now: number): DemoChat[] {
         demoMessage('s4', DEMO_UID, 'Perfect, thank you.', ago(100), { reactions: { amara: '❤️' } }),
       ],
     }),
+    savedChat([
+      demoMessage('v1', DEMO_UID, 'Packing list: water, a warm layer, the printed route.', ago(day + 20)),
+      demoMessage('v2', DEMO_UID, 'Trail conditions: https://example.com/trail-report', ago(day + 5)),
+      demoMessage('v3', DEMO_UID, '', ago(150), { type: 'image', forwarded: true, attachment: picture('north-gate.svg', 'demo:north-gate') }),
+    ], ago(150)),
     chat({
       id: 'jonas', title: 'Jonas Lindqvist', peerId: 'jonas', others: ['jonas'], muted: true, now,
       messages: [demoMessage('j1', 'jonas', 'No rush on this. Tell me when you have a quiet hour.', ago(day + 200))],
@@ -154,3 +175,21 @@ export const REPLIES = [
   'Yes, count me in.',
   'Nice. Send a photo if you get one.',
 ];
+
+export const pinMessage = (chats: DemoChat[], id: string, messageId: string, pinned: boolean, at: number) =>
+  updateChat(chats, id, (c) => {
+    const others = c.conversation.pins.filter((p) => p.messageId !== messageId);
+    return { ...c, conversation: { ...c.conversation, pins: pinned ? [{ messageId, pinnedBy: DEMO_UID, pinnedAt: at }, ...others] : others } };
+  });
+
+export const changeState = (chats: DemoChat[], id: string, patch: Partial<DemoChat['state']>) =>
+  updateChat(chats, id, (c) => ({ ...c, state: { ...c.state, ...patch } }));
+
+/** "Delete for me": the message stays for everyone else. */
+export const hideMessage = (chats: DemoChat[], id: string, messageId: string) =>
+  updateChat(chats, id, (c) => ({ ...c, state: { ...c.state, hidden: [...(c.state.hidden ?? []), messageId] } }));
+
+export const forwardedCopy = (message: Message, id: string, at: number): Message =>
+  demoMessage(id, DEMO_UID, message.text, at, { type: message.type, attachment: message.attachment, forwarded: true });
+
+export const visibleMessages = (chat: DemoChat) => chat.messages.filter((m) => !chat.state.hidden?.includes(m.id));

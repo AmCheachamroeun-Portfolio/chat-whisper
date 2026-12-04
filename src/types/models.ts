@@ -1,7 +1,7 @@
 /** Client-side domain models. Firestore Timestamps are converted to epoch milliseconds. */
 export type ConversationType = 'direct' | 'group' | 'saved';
 export type GroupRole = 'owner' | 'admin' | 'member';
-export type UserMessageType = 'text' | 'image' | 'file' | 'voice';
+export type UserMessageType = 'text' | 'image' | 'video' | 'file' | 'voice';
 export type MessageType = UserMessageType | 'system';
 
 export interface PublicProfile {
@@ -12,6 +12,20 @@ export interface PublicProfile {
   avatarUrl: string | null;
   /** Whether people can find you by searching usernames. Missing on older profiles until they are updated. */
   discoverable?: boolean;
+  /** Who may read the bio. When 'contacts' it is kept out of this public record. */
+  bioVisibility?: BioVisibility;
+}
+
+export type BioVisibility = 'everyone' | 'contacts';
+
+/** Who may do something in a group. 'admins' always includes the owner. */
+export type GroupAudience = 'all' | 'admins';
+
+export interface GroupPermissions {
+  send: GroupAudience;
+  edit: GroupAudience;
+  add: GroupAudience;
+  pin: GroupAudience;
 }
 
 export interface Preferences {
@@ -43,6 +57,8 @@ export interface Conversation {
   locked: boolean;
   /** Up to MAX_PINS message references, newest pin first. The messages themselves are read separately. */
   pins: PinRef[];
+  /** Groups only. Missing on groups whose owner never changed the defaults. */
+  permissions?: GroupPermissions;
   name: string;
   description: string;
   avatarUrl: string | null;
@@ -82,6 +98,16 @@ export interface ConversationState {
   muted: boolean;
   archived: boolean;
   markedUnread: boolean;
+  /** Temporary mute: epoch milliseconds when it ends. */
+  mutedUntil?: number | null;
+  /** "Clear history for me": messages up to this time are no longer shown to this person. */
+  clearedAt?: number | null;
+  /** Messages this person deleted for themselves. Others still see them. */
+  hidden?: string[];
+  /** A bundled wallpaper chosen for this conversation. Custom pictures stay on the device. */
+  wallpaper?: string | null;
+  /** Keep message text out of this conversation's notifications. */
+  hidePreview?: boolean;
 }
 
 export interface Attachment {
@@ -103,7 +129,7 @@ export interface ReplyRef {
 }
 
 export type SystemEvent =
-  | 'group_created' | 'member_added' | 'member_removed' | 'member_left'
+  | 'group_created' | 'member_added' | 'member_joined' | 'member_removed' | 'member_left'
   | 'role_admin' | 'role_member' | 'ownership_transferred' | 'group_updated';
 
 export interface Message {

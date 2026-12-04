@@ -137,6 +137,7 @@ export function deliveryOf(
 
 const TYPE_LABEL: Record<Exclude<MessageType, 'text' | 'system'>, string> = {
   image: 'Photo',
+  video: 'Video',
   file: 'File',
   voice: 'Voice message',
 };
@@ -147,7 +148,17 @@ export function previewText(type: MessageType, text: string, attachmentName?: st
   return type === 'file' && attachmentName ? truncate(attachmentName, LIMITS.previewLength) : TYPE_LABEL[type];
 }
 
+/** Leaves out what this person deleted for themselves or cleared. Nobody else is affected. */
+export function isShownTo(
+  message: Pick<Message, 'id' | 'createdAt' | 'pending'>,
+  state: Pick<ConversationState, 'hidden' | 'clearedAt'>,
+): boolean {
+  if (state.hidden?.includes(message.id)) return false;
+  return message.pending || message.createdAt > (state.clearedAt ?? 0);
+}
+
 export type ConversationFilter = 'all' | 'unread' | 'groups' | 'archived';
+export type ConversationSort = 'recent' | 'unread' | 'name';
 
 export interface ListEntry {
   conversation: Conversation;
@@ -156,7 +167,11 @@ export interface ListEntry {
   unread: number;
 }
 
-export function filterConversations(entries: ListEntry[], filter: ConversationFilter, query: string): ListEntry[] {
+/** Pinned conversations stay on top whichever order is chosen. */
+export function filterConversations<E extends ListEntry>(
+  entries: E[], filter: ConversationFilter, query: string, sort: ConversationSort = 'recent',
+): E[] {
+  const waiting = (e: ListEntry) => Number(e.unread > 0 || e.state.markedUnread);
   const needle = query.trim().toLowerCase();
   return entries
     .filter((e) => (filter === 'archived' ? e.state.archived : !e.state.archived))
@@ -166,6 +181,7 @@ export function filterConversations(entries: ListEntry[], filter: ConversationFi
     .sort(
       (a, b) =>
         Number(b.state.pinned) - Number(a.state.pinned) ||
+        (sort === 'unread' ? waiting(b) - waiting(a) : sort === 'name' ? a.title.localeCompare(b.title) : 0) ||
         b.conversation.lastActivityAt - a.conversation.lastActivityAt,
     );
 }

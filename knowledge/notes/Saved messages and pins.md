@@ -11,12 +11,12 @@ Background: [[Messaging]], [[Privacy and visibility]], [[docs · DATABASE]].
 ## Pinned messages
 
 - `conversation.pins`: up to five `{messageId, pinnedBy, pinnedAt}`, newest first. Only the server changes it (`setPinned` in the [[server · services · messages.ts|messages service]]).
-- Who may pin: anyone in a direct conversation or Saved Messages; owners and admins in groups ([[features · groups · permissions.ts|permissions]]). Locked conversations refuse.
+- Who may pin: anyone in a direct conversation or Saved Messages; in groups owners and admins, or everyone if the owner allows it ([[features · groups · permissions.ts|permissions]]). Locked conversations refuse.
 - Only IDs are stored, so a pin cannot show text the message does not contain. Deleting a message removes its pin.
 - UI: [[features · chat · pinned-bar.tsx|pinned-bar]] shows one pin at a time and cycles; [[features · chat · use-messages.ts|use-messages]] reads just those messages in one listener.
 
 ## Shared media
 
-[[features · conversations · shared-media.tsx|shared-media]] in the details panel: Photos, Files and Voice tabs, 24 per page, nothing read until a tab opens. Photo previews use the thumbnail route described in [[Media]].
+[[features · conversations · shared-media.tsx|shared-media]] in the details panel: Photos, Videos, Files, Voice and Links tabs ([[features · conversations · shared-items.ts|shared-items]]), 24 per page (links read 100 text messages), nothing read until a tab opens. Photo previews use the thumbnail route described in [[Media]].
 
 Tests: [[tests · unit · pins-and-saved.test.ts]], [[tests · unit · media-access.test.ts]]

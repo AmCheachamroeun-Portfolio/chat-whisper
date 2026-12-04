@@ -4,6 +4,7 @@ import { successor } from '@/features/groups/permissions';
 import { adminAuth, adminDb, adminRtdb } from '../firebase-admin';
 import { drainMirrorRepairs, syncMembership, withRetry } from '../mirror';
 import { releaseConversationMedia, releaseMedia } from './media';
+import { removeAllDevices } from './push';
 import { blockRef, conversationRef, profileRef, writeSystemMessages } from './shared';
 
 export async function setBlocked(uid: string, otherId: string, blocked: boolean, directCid: string) {
@@ -23,6 +24,16 @@ export async function setBlocked(uid: string, otherId: string, blocked: boolean,
   });
   // If this still fails the request errors, so the person knows to try again.
   await withRetry(() => adminRtdb().ref(`blocks/${uid}/${otherId}`).set(blocked ? true : null));
+}
+
+/**
+ * Revokes every refresh token for the account. Other devices cannot renew their
+ * session after this; a token they already hold stays valid for up to an hour.
+ * Firebase offers no way to end one particular device's session.
+ */
+export async function signOutEverywhere(uid: string) {
+  await removeAllDevices(uid);
+  await adminAuth().revokeRefreshTokens(uid);
 }
 
 /** Removes a person from every conversation, then deletes their data and sign-in. Safe to retry. */
@@ -76,6 +87,8 @@ export async function deleteAccount(uid: string) {
   }
 
   if (profile?.avatarMediaId) await releaseMedia(profile.avatarMediaId);
+  await removeAllDevices(uid);
+  await db.collection('profileDetails').doc(uid).delete();
   await db.recursiveDelete(db.collection('users').doc(uid));
   if (profile) await db.collection('usernames').doc(profile.username).delete();
   await profileRef(uid).delete();

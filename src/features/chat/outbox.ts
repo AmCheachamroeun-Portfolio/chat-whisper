@@ -4,7 +4,9 @@ import { create } from 'zustand';
 import { DELETED_PREVIEW } from '@/lib/constants';
 import { memoryStore, openLocalStore, type LocalStore, type OutboxItem } from '@/lib/indexeddb/db';
 import type { Message } from '@/types/models';
+import { ClientError } from '@/services/api';
 import { commitMessage, messageExists, messageWasDeleted } from './repository';
+import { announceStoreChange, closeStoreChannel, openStoreChannel } from './store-channel';
 
 /** Minimum spacing between sends; the security rules reject bursts faster than 300 ms. */
 const SPACING_MS = 350;
@@ -31,7 +33,12 @@ let uid: string | null = null;
 let running = false;
 let caughtUp: (conversationId: string) => boolean | undefined = () => undefined;
 
-const publish = async () => useOutbox.setState({ items: await store.listOutbox() });
+const refresh = async () => useOutbox.setState({ items: await store.listOutbox() });
+/** After changing the queue: update this tab, and let the others look again. */
+const publish = async () => {
+  await refresh();
+  announceStoreChange({ kind: 'outbox' });
+};
 
 /**
  * The signed-in account's device storage. Screens can ask before it has finished
@@ -39,7 +46,11 @@ const publish = async () => useOutbox.setState({ items: await store.listOutbox()
  */
 export const localStore = () => opened;
 
-export async function startOutbox(userId: string, isCaughtUp: (cid: string) => boolean | undefined) {
+export async function startOutbox(
+  userId: string,
+  isCaughtUp: (cid: string) => boolean | undefined,
+  onDraft: (cid: string, text: string) => void = () => {},
+) {
   const run = ++generation;
   const next = await openLocalStore(userId);
   if (run !== generation) return;
@@ -48,13 +59,18 @@ export async function startOutbox(userId: string, isCaughtUp: (cid: string) => b
   store = next;
   isOpen = true;
   announce(next);
-  await publish();
+  openStoreChannel(userId, (change) => {
+    if (change.kind === 'draft') onDraft(change.cid, change.text);
+    else void refresh().then(flush);
+  });
+  await refresh();
   void flush();
 }
 
 export async function stopOutbox(destroy: boolean) {
   generation += 1;
   uid = null;
+  closeStoreChannel();
   const closing = store;
   store = memoryStore();
   if (isOpen) {
@@ -67,7 +83,11 @@ export async function stopOutbox(destroy: boolean) {
 
 export async function enqueue(item: Omit<OutboxItem, 'createdAt' | 'status'>) {
   await opened;
-  await store.putOutbox({ ...item, createdAt: Date.now(), status: 'queued' });
+  try {
+    await store.putOutbox({ ...item, createdAt: Date.now(), status: 'queued' });
+  } catch {
+    throw new ClientError('This device is out of storage, so the message wasn’t queued. Free some space and try again.', 'storage_full');
+  }
   await publish();
   void flush();
 }

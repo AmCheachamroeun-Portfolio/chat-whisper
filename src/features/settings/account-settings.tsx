@@ -40,6 +40,7 @@ export function AccountSettings() {
         </dl>
       </Group>
       {hasPassword && <PasswordForm />}
+      <SignOutEverywhere hasPassword={hasPassword} />
       <DeleteAccount hasPassword={hasPassword} />
     </SettingsPage>
   );
@@ -73,6 +74,47 @@ function PasswordForm() {
           <Button variant="ghost" size="sm" onClick={() => sendPasswordResetEmail(auth(), auth().currentUser!.email!).then(() => toast('Reset email sent'), (x) => setError(authErrorMessage(x)))}>Email me a reset link</Button>
         </div>
       </form>
+    </Group>
+  );
+}
+
+function SignOutEverywhere({ hasPassword }: { hasPassword: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const run = async () => {
+    setBusy(true);
+    setError('');
+    try { await reauthenticate(password); }
+    catch (e) { setError(authErrorMessage(e)); setBusy(false); return; }
+    try {
+      await api('/api/account/sessions', { method: 'DELETE' });
+      await logOut();
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Group title="Sessions">
+      <div className="py-4">
+        <p className="text-[14px] text-muted">Sign out on this device and every other one. Another device can stay signed in for up to an hour, until its current sign-in expires. Single devices can’t be signed out on their own.</p>
+        <Button variant="secondary" size="sm" className="mt-4" onClick={() => { setOpen(true); setPassword(''); setError(''); }}>Sign out of all devices…</Button>
+      </div>
+      <Dialog open={open} onClose={() => !busy && setOpen(false)} title="Sign out of all devices?"
+        footer={<>
+          <Button variant="ghost" size="sm" disabled={busy} onClick={() => setOpen(false)}>Cancel</Button>
+          <Button variant="danger" size="sm" loading={busy} disabled={hasPassword && !password} onClick={() => void run()}>Sign out everywhere</Button>
+        </>}>
+        <div className="space-y-4">
+          <p className="text-[14.5px] text-muted">Drafts and unsent messages on this device are removed. Push notifications stop on all your devices.{!hasPassword && ' You’ll be asked to confirm with Google.'}</p>
+          {hasPassword && <TextField label="Password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />}
+          {error && <p role="alert" className="text-[13.5px] text-danger">{error}</p>}
+        </div>
+      </Dialog>
     </Group>
   );
 }

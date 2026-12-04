@@ -8,7 +8,11 @@ It is **not end-to-end encrypted**. Data is encrypted in transit and stored with
 
 ## Status
 
-Last checked 2 December 2026. The live site is <https://chat-whisper-green.vercel.app/>.
+The live site is <https://chat-whisper-green.vercel.app/>.
+
+**The 5 December 2026 feature release is not verified.** It passes lint and the type check, and builds without service credentials (on Node 22; the project targets 24). It is not deployed, no tests were written for it, and the existing tests have not been re-run against it. The scenarios to cover are in [docs/TEST_PLAN.md](docs/TEST_PLAN.md).
+
+The table below was last checked on 2 December 2026 and describes the version **before** that release.
 
 | What | State |
 | --- | --- |
@@ -29,25 +33,26 @@ Run `npm run test:rules` and `npm run test:e2e:emulator` before relying on the s
 
 ## Try it without an account
 
-Open `/demo`. It is the chat interface filled with fictional people. Replies, typing, delivery ticks and uploads are simulated in the browser tab: it signs nobody in, writes nothing to Firebase or Cloudinary, and forgets everything on reload. Only your appearance choices are saved, on your device. It needs no configuration, so it also works in a fresh clone.
+Open `/demo`. It is the chat interface filled with fictional people. Replies, typing, delivery ticks, uploads, forwarding, pins and deletion are simulated in the browser tab: it signs nobody in, writes nothing to Firebase or Cloudinary, and forgets everything on reload. Only your appearance choices are saved, on your device. It needs no configuration, so it also works in a fresh clone.
 
-The demo covers the conversation list and conversations. Group management, the details panel, contacts and settings exist only in the signed-in app.
+The demo covers the conversation list, conversations, Saved Messages, a simplified details view with shared items and per-chat wallpaper, and appearance. Group management, search across chats, contacts and account settings exist only in the signed-in app.
 
 ## Features
 
-- **Accounts:** email and password or Google, email verification, password reset, unique usernames, profile photo and bio, password change, account deletion.
+- **Accounts:** email and password or Google, email verification, password reset, unique usernames, profile photo and bio (shown to everyone or only your contacts), password change, sign out everywhere, account deletion.
 - **People:** username search, public profiles, contacts, recent people, block and unblock. Email addresses are never shown to others.
-- **Messages:** text, photos, files, voice messages, emoji and reactions, reply, edit, delete, forward, copy, date separators, unread marker, sending/sent/read/failed states, retry, typing, online and last seen.
-- **Pinned messages:** up to five per conversation, shown in a strip above the messages that jumps to the original. In groups only owners and admins can pin; deleting a message removes its pin.
-- **Saved Messages:** a private conversation with yourself for notes, files and forwarded messages. Only you can open it.
-- **Conversations:** direct and group, search (several words at once, accents ignored), filters, pin, mute, archive, mark unread, drafts, shared photos, files and voice messages (24 at a time, with small previews).
-- **Privacy:** choose whether others see you online and your last seen time, whether read receipts are shared (turning them off hides others' too), and whether people can find you by username.
-- **Groups:** owner, admin and member roles; add, remove, promote, demote, transfer, leave; system messages.
-- **Offline:** cached conversations, drafts and an unsent-message queue that sends after reconnecting.
-- **Notifications:** in-app alerts, unread badges, and optional browser notifications while the app is open. There is no background push.
-- **Appearance:** light and dark themes, four wallpapers or a plain background, larger message text, and solid panels when transparency is reduced.
+- **Messages:** text, photos, videos, files, voice messages, emoji and reactions, reply, edit, copy, forward to several chats, delete for me or for everyone, select several at once, date separators, unread marker and jump to unread, sending/sent/read/failed states, retry, typing, online and last seen.
+- **Pinned messages and Saved Messages:** up to five pins per conversation, and a private conversation with yourself that only you can open.
+- **Conversations:** filters and sorting, pin, mute for a while or until you undo it, archive, mark read or unread, clear history for yourself, drafts, export as text or JSON, a wallpaper per chat (including your own picture, kept on the device).
+- **Search:** words (accents ignored), sender, date, and photos, files, voice or links; inside a chat or across recent chats; older history on request. The screen says how far it has looked.
+- **Shared items:** photos, videos, files, voice messages and links, with previews, a full-screen viewer and a jump to the original message.
+- **Groups:** owner, admin and member roles; add, remove, promote, demote, transfer, leave; who may send, edit, add and pin; invite links that expire, can be limited and can be revoked; system messages.
+- **Privacy:** who sees you online and your last seen time, read receipts, username search, bio visibility, message text in notifications.
+- **Offline and storage:** cached conversations, drafts and an unsent queue that sends after reconnecting, kept in step across tabs; storage use and selective clearing.
+- **Installable:** add to home screen or desktop, an offline page, and a prompt when a new version is ready.
+- **Notifications:** in-app alerts, unread badges, browser notifications while open, and optional push when the app is closed (needs setup).
+- **Appearance:** light, dark or system; six wallpapers or none; four text sizes; compact spacing; reduced transparency and motion; optional syncing between your devices.
 - **Keyboard:** shortcuts for search, switching conversations, searching inside a chat and showing details. Press `?` for the list.
-- **Interface:** phone, tablet and desktop layouts, offline and reconnect notice, upload progress with cancel, photo viewer with previous and next, reduced motion.
 - **Guest demo:** the chat interface with local fictional data.
 
 ## Technology
@@ -78,8 +83,8 @@ src/
   app/          pages and API route handlers
   components/   shared interface pieces
   features/     auth, chat, contacts, conversations, groups, media,
-                notifications, presence, profile, settings, shell, shortcuts,
-                demo, marketing
+                notifications, presence, profile, pwa, search, settings,
+                shell, shortcuts, demo, marketing
   lib/          constants, validation, client configuration, IndexedDB
   server/       server-only code (Admin SDK, Cloudinary, business rules)
   services/ stores/ hooks/ types/ utils/
@@ -148,6 +153,7 @@ Some browser tests skip themselves when what they need is not available, and the
 | `NEXT_PUBLIC_FIREBASE_API_KEY`, `_AUTH_DOMAIN`, `_PROJECT_ID`, `_APP_ID`, `_DATABASE_URL` | Required | Browser |
 | `FIREBASE_ADMIN_PROJECT_ID`, `_CLIENT_EMAIL`, `_PRIVATE_KEY` | Required | Server only |
 | `CLOUDINARY_CLOUD_NAME`, `_API_KEY`, `_API_SECRET` | For files, photos, voice | Server only |
+| `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID`, `_VAPID_KEY` | Optional, for push notifications | Browser |
 | `NEXT_PUBLIC_USE_FIREBASE_EMULATORS` | Local only | Browser |
 
 ## Portfolio assets
@@ -156,7 +162,7 @@ Screenshots and a short video with fictional people are kept locally in `portfol
 
 ## Documentation
 
-[Setup](docs/SETUP.md) · [Architecture](docs/ARCHITECTURE.md) · [Database](docs/DATABASE.md) · [Security](docs/SECURITY.md) · [Performance and cost](docs/PERFORMANCE.md) · [Deployment](docs/DEPLOYMENT.md)
+[Setup](docs/SETUP.md) · [Architecture](docs/ARCHITECTURE.md) · [Database](docs/DATABASE.md) · [Security](docs/SECURITY.md) · [Performance and cost](docs/PERFORMANCE.md) · [Deployment](docs/DEPLOYMENT.md) · [Test plan](docs/TEST_PLAN.md)
 
 ## Known limitations
 
@@ -164,29 +170,36 @@ Screenshots and a short video with fictional people are kept locally in `portfol
 - Everything marked "not run", "not verified" or "not tested" above. Cloudinary behaviour (signed uploads, private download links, raw files) has only been tested against stand-ins.
 
 **Messaging**
-- Search covers only messages already loaded or cached on the device. Firestore has no built-in full-text search, and no paid search service is used. A "Links" filter exists in search but not in the shared-media panel.
+- Search runs on the device. Firestore has no built-in full-text search, and no paid search service is used, so older history is only searched in bounded steps when you ask, and cross-chat search covers the conversations in your list.
+- Links in photo or file captions are not listed under shared links.
 - Live updates are bounded. The newest 30 messages update live and the window grows to 120 as messages arrive; after growth, a message that has slid out updates again once 10 more have slid out. Up to four older pages stay live; pages beyond that are read once (and refreshed after your own changes). After a long disconnect, loaded history resets to the newest page.
 - The conversation list preview and a reply's quoted words are limited in length, but the rules cannot check them against the real message. A modified app could write a misleading preview. Deleted messages cannot be quoted again once the updated rules are deployed. Pinned messages avoid this problem: only the message ID is stored, and the text shown always comes from the real message.
 - Pinned conversations outside the loaded list stay visible for the first 20 only.
 - Group members can read the group's full history, including from before they joined.
-- Blocking someone stops direct messages; it does not hide either person inside groups you share.
+- Blocking someone stops direct messages; it does not hide either person inside groups you share. An invite link checks blocking only against its creator and the group's owner.
+- An invite waiting for sign-in is remembered in the same tab only. If email verification opens a new tab, open the invite link again.
+- There are no contact requests: adding a contact is one-sided.
 - Turning read receipts off hides them in both directions, as in other messengers. Read positions recorded before this change are moved into a private place the first time each conversation is opened, so it can take a while for older conversations to stop exposing them.
 - "Appear in search" hides you from username search only. People you already share a conversation with, or who know your username, can still open your public profile.
 - Typing indicators are shown to people in the conversation even when "Show when I'm online" is off.
 
 **Media**
 - Profile and group photos are public to anyone with the link. Message attachments are private.
-- Abandoned uploads (picked but never sent) are not cleaned up; a safe approach is described in [docs/SECURITY.md](docs/SECURITY.md) and nothing deletes them today. Files in a conversation that is deleted entirely, and in a deleted account's conversations, are now removed with it.
+- Nothing cleans up uploads automatically. A manual script removes uploads that never finished; finished but unsent files stay (see [docs/SECURITY.md](docs/SECURITY.md)).
+- Photos, videos and files cannot be queued while offline. Opening the app with no connection after closing it shows the offline page.
 - Voice recordings made in some browsers (WebM) may not play in older Safari. The app now says so instead of failing silently; it does not convert audio.
 - Small photo previews are fetched through the app's own server from Cloudinary. That has not been run against a real Cloudinary account.
 
 **Not built, on purpose**
-- Background push notifications and scheduled messages. Push needs a service worker, a Firebase Cloud Messaging key and a server that sends; scheduled messages need a server-side timer (for example Vercel Cron or Cloud Scheduler), because a timer in the browser stops when the tab closes. Both add moving parts, and scheduling reliably is likely to need a paid plan. They were left out rather than added half-working.
+- Scheduled messages: they need a server-side timer. Calls, stories and the other items under Scope.
+
+**Push notifications**
+- Never tried against real Firebase Cloud Messaging. They are triggered by the sender's app after sending, so one is missed if that app closes first. iPhone and iPad need the app on the home screen (iOS 16.4 or later).
 
 **Other**
-- No background push notifications. Browser notifications work only while the app is open, and some mobile browsers do not support them.
-- Theme and appearance are saved per device.
-- Cache clearing is all-or-nothing.
+- Appearance syncing is off until switched on per device; wallpaper pictures of your own never leave the device.
+- Cached messages cannot be cleared one conversation at a time.
+- "Sign out everywhere" can take up to an hour to cut off other devices; there is no per-device sign-out.
 - Account deletion keeps messages already sent, shown as from a deleted account.
 - If the presence/typing access list cannot be updated after a membership change, the repair is queued and completed by a later server request, not on a timer. Until then someone removed could still see those two signals (never messages).
 - The Content Security Policy allows inline scripts (see Security).

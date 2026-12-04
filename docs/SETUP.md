@@ -140,9 +140,19 @@ Profile and group photos are deliberately public.
 
 **Test this yourself** after configuring: send a photo, a voice message and a PDF; confirm each opens for a member, and that a signed-out browser cannot open the asset's plain Cloudinary address. This has not been verified against a real account. If your plan does not support a behaviour, attachments will fail to open rather than become public.
 
-## 13. Push notifications (not included)
+## 13. Push notifications (optional)
 
-Firebase Cloud Messaging is not implemented, so there is nothing to configure. Browser notifications work only while the app is open.
+Delivers notifications when ChatWhisper is closed. Firebase Cloud Messaging has no charge. Skip this and everything else works; the setting will say it is not set up.
+
+1. In the Firebase console open **Project settings → Cloud Messaging**.
+2. Check that **Firebase Cloud Messaging API (V1)** is enabled.
+3. Copy the **Sender ID** into `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID`.
+4. Under **Web configuration → Web Push certificates**, choose **Generate key pair**, and copy the public key into `NEXT_PUBLIC_FIREBASE_VAPID_KEY`. Never copy the private key anywhere.
+5. If you restricted the web API key in Google Cloud, also allow the **FCM Registration API** and **Firebase Installations API**.
+6. The server sends with the service account from step 9; no other key is needed.
+7. Add both variables in Vercel (step 17) and redeploy.
+
+Then, in the app: **Settings → Notifications → Push notifications on this device**. On iPhone and iPad (iOS 16.4 or later) the app must first be added to the home screen. Push is switched off in emulator mode. **It has not been tried against a real project.**
 
 ## 14. Create `.env.local`
 
@@ -192,7 +202,7 @@ In your Vercel project: **Settings → Environment Variables**. Add every variab
 
 Follow [DEPLOYMENT.md](DEPLOYMENT.md).
 
-Optional: to delete old rate-limit records automatically, add a Firestore **TTL policy** on collection group `rateLimits`, field `expiresAt`. TTL deletes require billing to be enabled; without it the records simply remain (one small document per user per action type).
+Optional: to delete old records automatically, add Firestore **TTL policies** on collection groups `rateLimits` and `pushSent`, field `expiresAt`. TTL deletes require billing to be enabled; without it the records simply remain (one small document per user per action type).
 
 ## Troubleshooting
 

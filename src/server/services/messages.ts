@@ -3,7 +3,7 @@ import { FieldValue, Timestamp, type DocumentReference } from 'firebase-admin/fi
 import type { z } from 'zod';
 import { previewText } from '@/features/chat/model';
 import { DELETED_PREVIEW } from '@/lib/constants';
-import { canModerateMessage, canPinMessages } from '@/features/groups/permissions';
+import { canModerateMessage, canPinMessages, canSendMessages } from '@/features/groups/permissions';
 import type { forwardMessageSchema } from '@/lib/validation/schemas';
 import { LIMITS } from '@/lib/constants';
 import { ApiError, forbidden, notFound } from '../errors';
@@ -73,7 +73,11 @@ export async function forwardMessage(uid: string, input: z.output<typeof forward
         ref.collection('members').doc(uid), readStateRef(uid, target.conversationId),
       );
       if (!from!.data()?.memberIds.includes(uid) || !to!.data()?.memberIds.includes(uid)) throw forbidden();
-      if (to!.data()!.locked) throw forbidden("You can't send messages in that conversation.");
+      const destination = to!.data()!;
+      if (destination.locked || (destination.type === 'group'
+        && !canSendMessages(sender!.data()?.role ?? 'member', destination.permissions))) {
+        throw forbidden("You can't send messages in that conversation.");
+      }
       const message = original!.data();
       if (!message || message.deletedAt || message.type === 'system') throw notFound('That message is no longer available.');
       if (existing!.exists) {
@@ -125,7 +129,7 @@ export async function setPinned(uid: string, cid: string, mid: string, pinned: b
     const conversation = conversationSnap!.data();
     if (!conversation?.memberIds.includes(uid) || !memberSnap!.exists) throw forbidden();
     if (conversation.locked) throw forbidden("You can't change this conversation.");
-    if (conversation.type === 'group' && !canPinMessages(memberSnap!.data()!.role)) {
+    if (conversation.type === 'group' && !canPinMessages(memberSnap!.data()!.role, conversation.permissions)) {
       throw forbidden('Only group owners and admins can pin messages.');
     }
     const pins = ((conversation.pins ?? []) as Array<{ messageId: string; pinnedBy: string; pinnedAt: unknown }>);

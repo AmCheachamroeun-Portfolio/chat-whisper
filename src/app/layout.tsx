@@ -2,6 +2,7 @@ import '@fontsource-variable/instrument-sans/wght.css';
 import './globals.css';
 import type { Metadata, Viewport } from 'next';
 import { Toaster } from '@/components/ui/toaster';
+import { PwaClient } from '@/features/pwa/pwa-client';
 import { APP_NAME, TAGLINE } from '@/lib/constants';
 import { appUrl } from '@/lib/env/client';
 import { themeBootstrap } from '@/lib/theme';
@@ -39,6 +40,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         {children}
         <Toaster />
+        <PwaClient />
       </body>
     </html>
   );

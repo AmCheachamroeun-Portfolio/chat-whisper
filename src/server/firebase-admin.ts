@@ -6,7 +6,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { adminEnv, ConfigurationError } from './env';
 
 // Initialised on first request, never at import time, so builds need no credentials.
-function app() {
+export function adminApp() {
   if (getApps().length) return getApp();
   const env = adminEnv();
   try {
@@ -21,6 +21,6 @@ function app() {
   }
 }
 
-export const adminAuth = () => getAuth(app());
-export const adminDb = () => getFirestore(app());
-export const adminRtdb = () => getDatabase(app());
+export const adminAuth = () => getAuth(adminApp());
+export const adminDb = () => getFirestore(adminApp());
+export const adminRtdb = () => getDatabase(adminApp());

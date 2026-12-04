@@ -31,6 +31,9 @@ function app(): FirebaseApp {
   return getApps().length ? getApp() : initializeApp(firebaseConfig);
 }
 
+/** The app alone, for services that don't need the database. */
+export const firebaseApp = (): FirebaseApp => app();
+
 export function auth(): Auth {
   if (!authInstance) {
     authInstance = getAuth(app());

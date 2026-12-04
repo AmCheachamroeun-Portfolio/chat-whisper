@@ -29,7 +29,7 @@ export function Dialog({ open, onClose, title, children, footer }: {
     <dialog
       ref={ref}
       aria-labelledby={titleId}
-      onCancel={(e) => { e.preventDefault(); onClose(); }}
+      onCancel={(e) => { if (e.target !== ref.current) return; e.preventDefault(); onClose(); }}
       onClick={(e) => { if (e.target === ref.current) onClose(); }}
       className="glass-strong animate-rise m-auto max-h-[85dvh] w-[min(430px,calc(100vw-24px))] rounded-panel p-0"
     >

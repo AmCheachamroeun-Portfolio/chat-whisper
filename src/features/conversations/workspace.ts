@@ -1,7 +1,7 @@
 'use client';
 
 import { collection, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { conversationDoc, conversationsCol, migrateReadState, readStatesCol, toConversation } from '@/features/chat/repository';
 import { unreadCount, type ListEntry } from '@/features/chat/model';
@@ -146,7 +146,10 @@ export function useWorkspaceSync(uid: string) {
     const stops = [
       onSnapshot(collection(db, 'users', uid, 'conversationStates'), (snapshot) => {
         useWorkspace.setState({
-          states: Object.fromEntries(snapshot.docs.map((d) => [d.id, { ...EMPTY_STATE, ...d.data() }])),
+          states: Object.fromEntries(snapshot.docs.map((d) => {
+            const data = d.data({ serverTimestamps: 'estimate' });
+            return [d.id, { ...EMPTY_STATE, ...data, clearedAt: data.clearedAt?.toMillis?.() ?? null }];
+          })),
         });
       }, () => {}),
       onSnapshot(query(readStatesCol(uid), limit(500)), (snapshot) => {
@@ -185,6 +188,30 @@ export interface Entry extends ListEntry {
   avatarUrl: string | null;
 }
 
+/** Re-renders when the next temporary mute runs out. */
+function useMuteClock(states: Record<string, ConversationState>) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const ends = Object.values(states).map((s) => s.mutedUntil ?? 0).filter((t) => t > now);
+    if (!ends.length) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(Math.max(0, Math.min(...ends) - Date.now()) + 50, 2 ** 31 - 1));
+    return () => clearTimeout(timer);
+  }, [states, now]);
+  return now;
+}
+
+/** One conversation as this person should see it: temporary mutes applied, removed history left out. */
+export function asSeenBy(conversation: Conversation, raw: ConversationState, unread: number, now: number) {
+  const state: ConversationState = { ...raw, muted: raw.muted || (raw.mutedUntil ?? 0) > now };
+  const cleared = !!raw.clearedAt && conversation.lastActivityAt <= raw.clearedAt;
+  const hidden = !!conversation.lastMessage && (cleared || !!raw.hidden?.includes(conversation.lastMessage.id));
+  return {
+    state,
+    conversation: hidden ? { ...conversation, lastMessage: null } : conversation,
+    unread: cleared ? 0 : unread,
+  };
+}
+
 export function useEntries(): Entry[] {
   const uid = useUid();
   const { conversations, extras, states, reads, openId } = useWorkspace();
@@ -195,19 +222,21 @@ export function useEntries(): Entry[] {
     [conversations, extras, openId, uid],
   );
   const profiles = useProfiles(visible.flatMap((c) => peerOf(c, uid) ?? []));
+  const now = useMuteClock(states);
   return useMemo(
     () => visible.map((conversation) => {
       const peerId = peerOf(conversation, uid);
       const profile = peerId ? profiles[peerId] : undefined;
       return {
-        conversation,
         peerId,
         title: peerId ? displayNameOf(profile) : conversation.name,
         avatarUrl: peerId ? (profile?.avatarUrl ?? null) : conversation.avatarUrl,
-        state: states[conversation.id] ?? EMPTY_STATE,
-        unread: unreadCount(conversation, reads[conversation.id]?.readCount, uid),
+        ...asSeenBy(
+          conversation, states[conversation.id] ?? EMPTY_STATE,
+          unreadCount(conversation, reads[conversation.id]?.readCount, uid), now,
+        ),
       };
     }),
-    [visible, states, reads, profiles, uid],
+    [visible, states, reads, profiles, uid, now],
   );
 }

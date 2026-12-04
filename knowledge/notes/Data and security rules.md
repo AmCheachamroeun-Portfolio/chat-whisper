@@ -13,7 +13,8 @@ Full schema: [[docs · DATABASE]]. Threats and protections: [[docs · SECURITY]]
 | Path | Browser access |
 | --- | --- |
 | `users/{uid}` | Own document; may change preferences only |
-| `users/{uid}/conversationStates`, `contacts` | Own, with field checks |
+| `users/{uid}/conversationStates`, `contacts`, `settings/appearance` | Own, with field checks |
+| `profileDetails/{uid}` | Owner, and contacts of the owner who are not blocked; the server writes |
 | `users/{uid}/readStates` | Own only; the count may not pass the conversation's message count |
 | `users/{uid}/blockedUsers` | Read only; the server writes |
 | `users/{uid}/notifications` | Read, mark read, delete; the server creates |
@@ -22,7 +23,7 @@ Full schema: [[docs · DATABASE]]. Threats and protections: [[docs · SECURITY]]
 | `conversations/{cid}/members` | Members read; own send time only (old read fields may only be removed) |
 | `conversations/{cid}/receipts/{uid}` | Members read; written only by that member while read receipts are on |
 | `conversations/{cid}/messages` | Members read, create, edit own, react |
-| `usernames`, `media`, `rateLimits`, `mirrorRepairs` | None; server only |
+| `usernames`, `media`, `rateLimits`, `mirrorRepairs`, `pushDevices`, `pushTokens`, `pushSent`, `conversations/{cid}/invites` and `removed` | None; server only |
 
 ## Realtime Database
 

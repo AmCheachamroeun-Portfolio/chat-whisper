@@ -10,12 +10,15 @@ const raw = {
   projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
   appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
   databaseURL: process.env.NEXT_PUBLIC_FIREBASE_DATABASE_URL,
+  // Optional: only push notifications need these two.
+  messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
+  vapidKey: process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY,
 };
 
 export const isPlaceholder = (value: string | undefined | null): boolean =>
   !value || !value.trim() || value.trim().startsWith('YOUR_');
 
-const REQUIRED: Record<Exclude<keyof typeof raw, 'appUrl'>, string> = {
+const REQUIRED: Record<Exclude<keyof typeof raw, 'appUrl' | 'messagingSenderId' | 'vapidKey'>, string> = {
   apiKey: 'NEXT_PUBLIC_FIREBASE_API_KEY',
   authDomain: 'NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN',
   projectId: 'NEXT_PUBLIC_FIREBASE_PROJECT_ID',
@@ -31,12 +34,16 @@ export const isFirebaseConfigured = missingClientVariables.length === 0;
 
 export const useEmulators = process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATORS === 'true';
 
+export const vapidKey = raw.vapidKey ?? '';
+export const isPushConfigured = isFirebaseConfigured && !useEmulators && !isPlaceholder(raw.messagingSenderId) && !isPlaceholder(raw.vapidKey);
+
 export const firebaseConfig = {
   apiKey: raw.apiKey ?? '',
   authDomain: raw.authDomain ?? '',
   projectId: raw.projectId ?? '',
   appId: raw.appId ?? '',
   databaseURL: raw.databaseURL ?? '',
+  ...(isPlaceholder(raw.messagingSenderId) ? {} : { messagingSenderId: raw.messagingSenderId }),
 };
 
 export function appUrl(): string {

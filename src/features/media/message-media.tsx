@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronLeft, ChevronRight, Download, FileText, ImageOff, X, Image as ImageIcon } from 'lucide-react';
+import { ChevronLeft, ChevronRight, CornerUpRight, Download, FileText, ImageOff, X, Image as ImageIcon } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { IconButton } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
@@ -9,9 +9,10 @@ import type { Attachment, MessageType } from '@/types/models';
 import { cn } from '@/utils/cn';
 import { formatBytes } from '@/utils/format';
 import { useMediaSource, useMediaUrl } from './media-context';
+import { VideoAttachment } from './video-attachment';
 import { VoicePlayer } from './voice-player';
 
-function useDownload() {
+export function useDownload() {
   const { url } = useMediaSource();
   return useCallback(async (attachment: Attachment) => {
     try {
@@ -25,7 +26,11 @@ function useDownload() {
 }
 
 /** Full-screen viewer. With several photos, arrows (or the arrow keys) move between them. */
-export function ImageViewer({ items, startId, onClose }: { items: Attachment[]; startId: string; onClose: () => void }) {
+export function ImageViewer({ items, startId, onClose, onShow }: {
+  items: Attachment[]; startId: string; onClose: () => void;
+  /** Offers to go to the message the photo came from. */
+  onShow?: (mediaId: string) => void;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   const [id, setId] = useState(startId);
   const index = Math.max(0, items.findIndex((a) => a.mediaId === id));
@@ -53,6 +58,7 @@ export function ImageViewer({ items, startId, onClose }: { items: Attachment[]; 
             <p className="truncate text-[14px] font-medium">{attachment.name}</p>
             {items.length > 1 && <p aria-live="polite" className="text-[12.5px] text-white/65">{index + 1} of {items.length}</p>}
           </div>
+          {onShow && <IconButton label="Show in chat" className={control} onClick={() => onShow(attachment.mediaId)}><CornerUpRight className="size-5" /></IconButton>}
           <IconButton label="Download" className={control} onClick={() => void download(attachment)}><Download className="size-5" /></IconButton>
           <IconButton label="Close" className={control} onClick={onClose}><X className="size-5" /></IconButton>
         </div>
@@ -130,6 +136,7 @@ export function FileAttachment({ attachment }: { attachment: Attachment }) {
 export function MessageMedia({ type, attachment, onOpenImage }: { type: MessageType; attachment: Attachment; onOpenImage: (a: Attachment) => void }) {
   const { url } = useMediaSource();
   if (type === 'image') return <ImageAttachment attachment={attachment} onOpen={() => onOpenImage(attachment)} />;
+  if (type === 'video') return <VideoAttachment attachment={attachment} />;
   if (type === 'voice') {
     return <VoicePlayer seed={attachment.mediaId} duration={attachment.duration ?? 0} mime={attachment.mime} resolveSrc={() => url(attachment.mediaId)} />;
   }

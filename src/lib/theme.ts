@@ -7,17 +7,23 @@ export const WALLPAPERS = [
   { id: 'silk', name: 'Silk' },
   { id: 'contour', name: 'Contour' },
   { id: 'ridge', name: 'Ridge' },
+  { id: 'halo', name: 'Halo' },
+  { id: 'strata', name: 'Strata' },
   { id: 'plain', name: 'Plain' },
 ] as const;
 
 export type Wallpaper = (typeof WALLPAPERS)[number]['id'];
 export type Transparency = 'auto' | 'reduced';
-export type TextSize = 'standard' | 'large';
+export type TextSize = 'small' | 'standard' | 'large' | 'larger';
 
 export interface Appearance {
   wallpaper: Wallpaper;
   transparency: Transparency;
   textSize: TextSize;
+  /** Absent means: follow the system's motion setting. */
+  motion?: 'reduced';
+  /** Absent means comfortable spacing. */
+  density?: 'compact';
 }
 
 export const DEFAULT_APPEARANCE: Appearance = { wallpaper: 'tide', transparency: 'auto', textSize: 'standard' };
@@ -35,7 +41,9 @@ export function parseAppearance(saved: string | null): Appearance {
     return {
       wallpaper: WALLPAPERS.some((w) => w.id === raw.wallpaper) ? raw.wallpaper! : DEFAULT_APPEARANCE.wallpaper,
       transparency: raw.transparency === 'reduced' ? 'reduced' : 'auto',
-      textSize: raw.textSize === 'large' ? 'large' : 'standard',
+      textSize: raw.textSize === 'small' || raw.textSize === 'large' || raw.textSize === 'larger' ? raw.textSize : 'standard',
+      ...(raw.motion === 'reduced' ? { motion: 'reduced' as const } : {}),
+      ...(raw.density === 'compact' ? { density: 'compact' as const } : {}),
     };
   } catch {
     return DEFAULT_APPEARANCE;
@@ -43,4 +51,4 @@ export function parseAppearance(saved: string | null): Appearance {
 }
 
 /** Runs before first paint to avoid a flash of the wrong theme or wallpaper. */
-export const themeBootstrap = `(function(){var d=document.documentElement;try{var t=localStorage.getItem('${THEME_KEY}')||'system';d.classList.toggle('dark',t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme: dark)').matches))}catch(e){}var a={};try{a=JSON.parse(localStorage.getItem('${APPEARANCE_KEY}')||'{}')||{}}catch(e){}if(/^(silk|contour|ridge|plain)$/.test(a.wallpaper))d.dataset.wallpaper=a.wallpaper;if(a.textSize==='large')d.dataset.text='large';var n=navigator;if(a.transparency==='reduced'||n.deviceMemory<=2||n.hardwareConcurrency<=2)d.dataset.transparency='reduced'})()`;
+export const themeBootstrap = `(function(){var d=document.documentElement;try{var t=localStorage.getItem('${THEME_KEY}')||'system';d.classList.toggle('dark',t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme: dark)').matches))}catch(e){}var a={};try{a=JSON.parse(localStorage.getItem('${APPEARANCE_KEY}')||'{}')||{}}catch(e){}if(/^(silk|contour|ridge|halo|strata|plain)$/.test(a.wallpaper))d.dataset.wallpaper=a.wallpaper;if(/^(small|large|larger)$/.test(a.textSize))d.dataset.text=a.textSize;if(a.motion==='reduced')d.dataset.motion='reduced';if(a.density==='compact')d.dataset.density='compact';var n=navigator;if(a.transparency==='reduced'||n.deviceMemory<=2||n.hardwareConcurrency<=2)d.dataset.transparency='reduced'})()`;

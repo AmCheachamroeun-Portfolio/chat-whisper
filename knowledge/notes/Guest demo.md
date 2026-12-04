@@ -9,6 +9,8 @@
 
 **Keep it isolated.** [[tests · unit · demo.test.ts]] fails if the demo's imports reach Firebase, the server code, IndexedDB or sign-in. Browser checks: [[tests · e2e · demo.spec.ts]].
 
-Not in the demo: details panel, group management, contacts, settings.
+It also simulates forwarding, pins, delete for me or everyone, Saved Messages, and a simplified details view ([[features · demo · demo-details.tsx|demo-details]], [[features · demo · demo-forward.tsx|demo-forward]]) that shares [[features · conversations · shared-media-view.tsx|shared-media-view]] and [[features · chat · forward-choice.tsx|forward-choice]] with the app.
+
+Not in the demo: group management, search across chats, contacts, account settings.
 
 Related: [[Messaging]], [[Media]]

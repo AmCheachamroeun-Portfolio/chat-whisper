@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowUp, Check, FileText, Image as ImageIcon, Mic, Pencil, Plus, Reply, RotateCcw, Smile, Square, Trash2, X } from 'lucide-react';
+import { ArrowUp, Check, FileText, Film, Image as ImageIcon, Mic, Pencil, Plus, Reply, RotateCcw, Smile, Square, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { IconButton } from '@/components/ui/button';
 import { ContextMenu, type Anchor } from '@/components/ui/menu';
@@ -8,8 +8,8 @@ import { Spinner } from '@/components/ui/spinner';
 import { compressImage } from '@/features/media/compress';
 import { useRecorder } from '@/features/media/use-recorder';
 import { VoicePlayer } from '@/features/media/voice-player';
-import { FILE_TYPES, IMAGE_MIME_TYPES, LIMITS } from '@/lib/constants';
-import { validateUpload } from '@/lib/validation/schemas';
+import { FILE_TYPES, IMAGE_MIME_TYPES, LIMITS, VIDEO_MIME_TYPES } from '@/lib/constants';
+import { baseMime, validateUpload } from '@/lib/validation/schemas';
 import { toastError } from '@/stores/toast';
 import type { Message } from '@/types/models';
 import { formatBytes, formatDuration } from '@/utils/format';
@@ -17,7 +17,7 @@ import { replyRefFor, type ComposerDriver, type UploadItem } from './composer-dr
 import { EmojiPicker } from './emoji-picker';
 import { previewText } from './model';
 
-interface Pending extends UploadItem { kind: 'image' | 'file'; preview: string | null }
+interface Pending extends UploadItem { kind: 'image' | 'video' | 'file'; preview: string | null }
 interface Upload { progress: number; error: string | null }
 
 const SEND = 'flex size-10 shrink-0 items-center justify-center rounded-full bg-accent text-accent-ink transition-[transform,background-color,opacity] hover:bg-accent-hover active:scale-92 disabled:opacity-45';
@@ -41,8 +41,10 @@ export function Composer({ driver, replyTo, editing, replyName, prefill, onDone,
   const [menu, setMenu] = useState<Anchor | null>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const photoInput = useRef<HTMLInputElement>(null);
+  const videoInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const abort = useRef<AbortController | null>(null);
+  const videoDuration = useRef<number | undefined>(undefined);
   const recorder = useRecorder();
   const closeEmoji = useCallback(() => setEmoji(false), []);
 
@@ -106,13 +108,15 @@ export function Composer({ driver, replyTo, editing, replyName, prefill, onDone,
 
   const attach = useCallback(async (file: File) => {
     const isImage = (IMAGE_MIME_TYPES as readonly string[]).includes(file.type);
+    const isVideo = (VIDEO_MIME_TYPES as readonly string[]).includes(baseMime(file.type));
     const prepared = isImage ? await compressImage(file) : { blob: file, name: file.name };
-    const kind = isImage ? 'image' : 'file';
+    const kind = isImage ? 'image' : isVideo ? 'video' : 'file';
     const problem = validateUpload({ kind, name: prepared.name, mime: prepared.blob.type, size: prepared.blob.size });
     if (problem) return toastError(Object.assign(new Error(problem), { name: 'ClientError' }));
     abort.current?.abort();
     setUpload(null);
-    setPending({ file: prepared.blob, name: prepared.name, kind, preview: isImage ? URL.createObjectURL(prepared.blob) : null });
+    videoDuration.current = undefined;
+    setPending({ file: prepared.blob, name: prepared.name, kind, preview: isImage || isVideo ? URL.createObjectURL(prepared.blob) : null });
     textarea.current?.focus();
   }, []);
 
@@ -148,13 +152,19 @@ export function Composer({ driver, replyTo, editing, replyName, prefill, onDone,
       if (value !== editing.text) driver.edit(editing, value).catch(() => toastError(null, "Couldn't save your edit."));
       onDone();
     } else if (pending) {
-      if (await uploadAndSend(pending, value)) {
+      if (await uploadAndSend({ ...pending, duration: videoDuration.current }, value)) {
         setPending(null); setDraft(''); saveDraft(''); finishSend();
       }
     } else if (value) {
       setDraft(''); saveDraft('');
       finishSend();
-      await driver.send({ type: 'text', text: value, replyTo: replyTo ? replyRefFor(replyTo) : null, attachment: null });
+      try {
+        await driver.send({ type: 'text', text: value, replyTo: replyTo ? replyRefFor(replyTo) : null, attachment: null });
+      } catch (error) {
+        // Nothing was queued, so the words go back where they were.
+        setDraft(value); saveDraft(value);
+        toastError(error, "Couldn't queue that message.");
+      }
     }
     textarea.current?.focus();
   };
@@ -214,7 +224,10 @@ export function Composer({ driver, replyTo, editing, replyName, prefill, onDone,
 
           {pending && !editing && (
             <div className="animate-rise mb-1.5 flex items-center gap-3 rounded-[18px] bg-surface/75 p-2">
-              {pending.preview ? (
+              {pending.preview && pending.kind === 'video' ? (
+                <video src={pending.preview} muted playsInline preload="metadata" aria-label="Selected video preview" className="size-16 shrink-0 rounded-[12px] bg-black object-cover"
+                  onLoadedMetadata={(e) => { const seconds = e.currentTarget.duration; videoDuration.current = Number.isFinite(seconds) ? Math.round(seconds) : undefined; }} />
+              ) : pending.preview ? (
                 // eslint-disable-next-line @next/next/no-img-element -- local object URL preview
                 <img src={pending.preview} alt="Selected image preview" className="size-16 shrink-0 rounded-[12px] object-cover" />
               ) : <span className="flex size-16 shrink-0 items-center justify-center rounded-[12px] bg-accent-soft text-accent-text"><FileText className="size-6" strokeWidth={1.6} /></span>}
@@ -254,7 +267,7 @@ export function Composer({ driver, replyTo, editing, replyName, prefill, onDone,
           ) : (
             <form onSubmit={(e) => { e.preventDefault(); void submit(); }} className="flex items-end gap-1.5">
               {!editing && (
-                <IconButton label="Attach" aria-haspopup="menu" disabled={busy} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.left, y: r.top - 104 }); }}>
+                <IconButton label="Attach" aria-haspopup="menu" disabled={busy} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.left, y: r.top - 144 }); }}>
                   <Plus className="size-[22px]" strokeWidth={1.75} />
                 </IconButton>
               )}
@@ -281,10 +294,12 @@ export function Composer({ driver, replyTo, editing, replyName, prefill, onDone,
       </div>
 
       <input ref={photoInput} type="file" hidden accept={IMAGE_MIME_TYPES.join(',')} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void attach(f); }} />
+      <input ref={videoInput} type="file" hidden accept={VIDEO_MIME_TYPES.join(',')} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void attach(f); }} />
       <input ref={fileInput} type="file" hidden accept={Object.keys(FILE_TYPES).map((x) => `.${x}`).join(',')} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void attach(f); }} />
       {menu && (
         <ContextMenu anchor={menu} label="Attach" onClose={() => setMenu(null)} items={[
           { label: 'Photo', icon: ImageIcon, onSelect: () => photoInput.current?.click() },
+          { label: 'Video', icon: Film, onSelect: () => videoInput.current?.click() },
           { label: 'File', icon: FileText, onSelect: () => fileInput.current?.click() },
         ]} />
       )}

@@ -1,6 +1,7 @@
 /**
- * Dexie stores only what Firestore's own offline cache cannot: drafts and
- * unsent messages. Synced data is never duplicated here. Each account gets its
+ * Dexie stores only what Firestore's own offline cache cannot: drafts, unsent
+ * messages and pictures chosen as wallpapers.
+ * Synced data is never duplicated here. Each account gets its
  * own database, deleted on sign-out. If IndexedDB is unavailable (private mode,
  * quota), an in-memory store keeps the app working for the session.
  */
@@ -25,15 +26,25 @@ export interface OutboxItem {
 }
 
 export const DRAFT_TTL_MS = 30 * 86_400_000;
-export const OUTBOX_TTL_MS = 7 * 86_400_000;
+/** Long, so that an unsent message is not dropped just because the app stayed closed for a while. */
+export const OUTBOX_TTL_MS = 30 * 86_400_000;
 const MAX_DRAFTS = 50;
+
+export interface LocalWallpaper {
+  /** A conversation ID. */
+  key: string;
+  image: Blob;
+}
 
 class UserDatabase extends Dexie {
   drafts!: Table<Draft, string>;
   outbox!: Table<OutboxItem, string>;
+  wallpapers!: Table<LocalWallpaper, string>;
   constructor(uid: string) {
     super(databaseName(uid));
     this.version(1).stores({ drafts: 'conversationId, updatedAt', outbox: 'id, createdAt' });
+    // Adds a table; existing drafts and unsent messages are untouched.
+    this.version(2).stores({ wallpapers: 'key' });
   }
 }
 
@@ -46,6 +57,10 @@ export interface LocalStore {
   listOutbox(): Promise<OutboxItem[]>;
   putOutbox(item: OutboxItem): Promise<void>;
   removeOutbox(id: string): Promise<void>;
+  getWallpaper(key: string): Promise<Blob | null>;
+  listWallpapers(): Promise<LocalWallpaper[]>;
+  /** null removes the picture. */
+  saveWallpaper(key: string, image: Blob | null): Promise<void>;
   destroy(): Promise<void>;
   persistent: boolean;
 }
@@ -53,6 +68,7 @@ export interface LocalStore {
 export function memoryStore(): LocalStore {
   const drafts = new Map<string, string>();
   const outbox = new Map<string, OutboxItem>();
+  const wallpapers = new Map<string, Blob>();
   return {
     persistent: false,
     getDraft: async (id) => drafts.get(id) ?? '',
@@ -61,7 +77,10 @@ export function memoryStore(): LocalStore {
     listOutbox: async () => [...outbox.values()].sort((a, b) => a.createdAt - b.createdAt),
     putOutbox: async (item) => void outbox.set(item.id, item),
     removeOutbox: async (id) => void outbox.delete(id),
-    destroy: async () => { drafts.clear(); outbox.clear(); },
+    getWallpaper: async (key) => wallpapers.get(key) ?? null,
+    listWallpapers: async () => [...wallpapers].map(([key, image]) => ({ key, image })),
+    saveWallpaper: async (key, image) => void (image ? wallpapers.set(key, image) : wallpapers.delete(key)),
+    destroy: async () => { drafts.clear(); outbox.clear(); wallpapers.clear(); },
   };
 }
 
@@ -85,6 +104,12 @@ export async function openLocalStore(uid: string): Promise<LocalStore> {
       listOutbox: () => db.outbox.orderBy('createdAt').toArray(),
       putOutbox: async (item) => void (await db.outbox.put(item)),
       removeOutbox: (id) => db.outbox.delete(id),
+      getWallpaper: async (key) => (await db.wallpapers.get(key))?.image ?? null,
+      listWallpapers: () => db.wallpapers.toArray(),
+      saveWallpaper: async (key, image) => {
+        if (image) await db.wallpapers.put({ key, image });
+        else await db.wallpapers.delete(key);
+      },
       destroy: () => db.delete(),
     };
   } catch {

@@ -3,10 +3,13 @@ import { APP_NAME, TAGLINE } from '@/lib/constants';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
+    id: '/chats',
     name: APP_NAME,
     short_name: APP_NAME,
     description: TAGLINE,
     start_url: '/chats',
+    scope: '/',
+    categories: ['social', 'communication'],
     display: 'standalone',
     background_color: '#e9edf5',
     theme_color: '#1b3f86',

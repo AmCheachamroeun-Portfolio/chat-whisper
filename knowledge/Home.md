@@ -19,6 +19,8 @@ If the links below look empty, generate the notes first: `node scripts/knowledge
 - [[Media]]: photos, files and voice messages through Cloudinary
 - [[Saved messages and pins]]: private notes conversation, pinned messages, shared media
 - [[Privacy and visibility]]: read receipts, online status, search visibility
+- [[Search and storage]]: message search, offline queue, on-device data
+- [[Installable app and push]]: service worker, updates, notifications
 - [[Guest demo]]: try the interface without an account
 
 ## Project documentation
@@ -31,6 +33,7 @@ The full documentation stays in the repository, outside this vault. These links 
 - [Security](https://github.com/AmCheachamroeun-Portfolio/chat-whisper/blob/main/docs/SECURITY.md)
 - [Performance](https://github.com/AmCheachamroeun-Portfolio/chat-whisper/blob/main/docs/PERFORMANCE.md)
 - [Deployment](https://github.com/AmCheachamroeun-Portfolio/chat-whisper/blob/main/docs/DEPLOYMENT.md)
+- [Test plan](https://github.com/AmCheachamroeun-Portfolio/chat-whisper/blob/main/docs/TEST_PLAN.md)
 
 ## Tests
 

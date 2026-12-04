@@ -2,7 +2,7 @@
 
 > The database rules and server logic have tests against Firebase emulators (`tests/emulator/`) that **have not been run**. Run `npm run test:rules` and fix any failures before relying on them.
 >
-> `firestore.rules` and `firestore.indexes.json` changed on 30 November and again on 2 December 2026, and the changes **are not deployed** by anything in this repository. Deploy the index first, then the app, then the rules (see [DEPLOYMENT.md](DEPLOYMENT.md)).
+> Changes to `firestore.rules` are **not deployed** by anything in this repository. For the December 2026 feature release, deploy the rules before the app (see [DEPLOYMENT.md](DEPLOYMENT.md)).
 
 ## Principles
 
@@ -33,16 +33,31 @@
 | Guessing file IDs | "Missing" and "not yours" give the same answer |
 | Flooding messages | Rules require at least 300 ms between a user's sends |
 | Abusing server actions | Per-user limits stored in Firestore, shared by all server instances |
+| Posting in an admins-only group | Rules check the sender's role against the group's permissions |
+| Guessing or stealing invite links from the database | 256-bit random secret; only its hash is stored |
+| Returning after removal by using a link | A server-only removal record refuses it; only an owner or admin can add the person back |
+| A link outliving its creator's authority | It stops working when the creator is no longer owner or admin, and between people who blocked each other |
+| Reading a contacts-only bio | Kept in a separate document that rules open only to contacts of the owner who are not blocked |
+| Forged or unwanted push notifications | Content is read from the stored message by the server; recipients' membership, blocking, muting and preview choices are applied there |
+| A previous account's notification on a shared device | The worker shows names and text only to the account the push was addressed to |
 
 ## Server requests
 
 Every handler goes through `server/http.ts`: ID token verified, email verification required (except account deletion), 16 KB body limit, schema validation, rate limit, and errors that reveal nothing internal. Account deletion also checks that the token is not revoked and that sign-in happened within 5 minutes.
 
-Limits per user (requests / seconds): profile 20/600, username check 60/60, conversation 30/600, group 60/600, message action 60/60, block 30/600, upload signing 40/600, file link 600/600, account 5/3600, presence repair 6/600.
+Limits per user (requests / seconds): profile 20/600, username check 60/60, conversation 30/600, group 60/600, message action 60/60, block 30/600, upload signing 40/600, file link 600/600, account 5/3600, presence repair 6/600, invite management 40/600, invite preview and join 20/600, push registration 30/600, push announcement 120/60.
 
 ## Files
 
 Allowed: JPEG, PNG, WebP, GIF images (8 MB); a fixed list of document types (10 MB); audio for voice (10 MB, 5 minutes); avatars (4 MB). HTML, SVG and executables are refused. Size is re-checked with Cloudinary after upload. File contents are **not** scanned for malware, and a file's real contents may not match its extension. The voice length limit relies on the recording app.
+
+## Service worker
+
+It caches build files, icons, wallpapers and a static offline page. It never stores pages, API responses, tokens, messages or attachments.
+
+## Sessions
+
+"Sign out everywhere" requires a sign-in within the last 5 minutes, revokes every refresh token and removes all push registrations. Other devices lose access when their current token expires, **up to an hour later**. Firebase cannot end one chosen device's session, so no device list is offered.
 
 ## Browser protections
 
@@ -73,9 +88,14 @@ Each has a unit test that fails on the earlier code. Tests needing the Firestore
 
 Not changed, and why: the Content Security Policy still allows inline scripts (see above); typing signals follow conversation membership, not the online-status setting; and presence repair still runs on the next membership request.
 
-## Abandoned uploads (not implemented)
+## Abandoned uploads
 
-A file uploaded but never sent keeps its `media` record with `status` other than attached. A safe cleanup would: run only from a trusted server job; select records older than 48 hours that never became ready, or are ready but referenced by no message; re-check the reference immediately before deleting; log what it would delete (a dry run) before deleting anything; and work in small batches. It needs a way to know whether a ready record is referenced (for example, marking records when a message is created). Nothing in the app deletes orphaned uploads today. Media belonging to a conversation that is itself deleted is released with it (this is a different case: the owning conversation is known).
+Nothing deletes files automatically. `scripts/cleanup-uploads.mjs` is a manual tool for the owner: it lists uploads that were started but never finished (older than 48 hours), and removes them only when run with `--delete`. Finished uploads that were never sent are **not** covered, because nothing records whether a finished file is referenced. It has not been run against a real project.
+
+```bash
+node --env-file=.env.local scripts/cleanup-uploads.mjs            # preview
+node --env-file=.env.local scripts/cleanup-uploads.mjs --delete   # remove what was listed
+```
 
 ## Secrets
 
@@ -86,13 +106,16 @@ A file uploaded but never sent keeps its `media` record with `status` other than
 
 ## Privacy on shared devices
 
-Signing out deletes cached messages, drafts and the unsent queue. If another tab holds the cache open, it is cleared by that tab or before a different account reads anything. Someone with access to an unlocked, signed-in device can read what is on it.
+Signing out deletes cached messages, drafts, the unsent queue and own wallpaper pictures, and switches push off for that browser. If another tab holds the cache open, it is cleared by that tab or before a different account reads anything. Someone with access to an unlocked, signed-in device can read what is on it.
 
 ## Not provided
 
 - **No end-to-end encryption.** The operator and cloud providers can technically access data.
 - No App Check, malware scanning, content moderation, reporting tools or audit log.
-- No device or session list.
+- No device or session list, and no per-device sign-out.
+- Push notification text passes through Google's and the browser vendor's push services. Turn off "Show message text", or use "Private notifications" on a chat, to keep it out.
+- A person who blocked you can still be in a group you join by invite link; only the link creator and the owner are checked.
+- Online status, last seen and read receipts are enforced by rules; typing signals follow membership.
 - Blocking does not separate people inside groups they already share.
 - The conversation preview text and a reply's quoted text are limited in length but not verified against the original message.
 - Presence and typing depend on a server-maintained mirror. A queued repair runs on the next membership-related request, not on a timer, so stale access to those two signals (never messages) can last until then. Memberships left stale before this fix are repaired only when that conversation next changes or the browser asks for a presence repair.

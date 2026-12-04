@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import type { OutgoingMessage, UploadItem } from '@/features/chat/composer-driver';
 import type { MediaSource } from '@/features/media/media-context';
-import type { Attachment } from '@/types/models';
+import type { Attachment, Message } from '@/types/models';
 import {
-  appendMessage, changeMessage, DEMO_FILES, DEMO_UID, deleted, demoMessage, reacted, REPLIES, updateChat, type DemoChat,
+  appendMessage, changeMessage, changeState, DEMO_FILES, DEMO_UID, deleted, demoMessage, forwardedCopy, hideMessage, pinMessage,
+  reacted, REPLIES, updateChat, type DemoChat,
 } from './model';
 
 export type DemoActions = ReturnType<typeof useDemoActions>;
@@ -58,6 +59,7 @@ export function useDemoActions(setChats: Dispatch<SetStateAction<DemoChat[]>>, o
     later(450, () => setChats((all) => changeMessage(all, cid, id, (m) => ({ ...m, pending: false }))));
     later(1100, () => setChats((all) => updateChat(all, cid, (c) => ({ ...c, reads: c.reads.map((r) => (r.uid === DEMO_UID ? r : { ...r, lastReadAt: Date.now() })) }))));
     const others = chat.members.filter((m) => m.uid !== DEMO_UID);
+    if (!others.length) return; // Saved Messages: nobody answers
     const replier = others[n % others.length]!.uid;
     later(1500, () => setTypingIn(cid));
     later(3600, () => {
@@ -92,5 +94,13 @@ export function useDemoActions(setChats: Dispatch<SetStateAction<DemoChat[]>>, o
     edit: async (cid: string, id: string, text: string) => setChats((all) => changeMessage(all, cid, id, (m) => ({ ...m, text, editedAt: Date.now() }))),
     react: async (cid: string, id: string, emoji: string | null) => setChats((all) => changeMessage(all, cid, id, (m) => reacted(m, DEMO_UID, emoji))),
     remove: (cid: string, id: string) => setChats((all) => changeMessage(all, cid, id, (m) => deleted(m, Date.now()))),
+    hide: (cid: string, id: string) => setChats((all) => hideMessage(all, cid, id)),
+    pin: (cid: string, id: string, pinned: boolean) => setChats((all) => pinMessage(all, cid, id, pinned, Date.now())),
+    setState: (cid: string, patch: Partial<DemoChat['state']>) => setChats((all) => changeState(all, cid, patch)),
+    forward: (message: Message, targets: string[]) => {
+      const copies = targets.map((cid) => ({ cid, id: `local-${++counter.current}` }));
+      const at = Date.now();
+      setChats((all) => copies.reduce((next, copy) => appendMessage(next, copy.cid, forwardedCopy(message, copy.id, at)), all));
+    },
   }), [media, typingIn, drafts, read, send, upload, setChats]);
 }

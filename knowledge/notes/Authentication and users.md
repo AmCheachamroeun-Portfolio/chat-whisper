@@ -11,6 +11,7 @@ Firebase Authentication in the browser; ID tokens verified on the server.
 - Screens (sign in, sign up, reset, verify, onboarding): [[features · auth · auth-screens.tsx|auth-screens]]
 - Profile and username creation: [[server · services · profiles.ts|profiles service]]
 - Sign out and clearing cached data between accounts: [[features · auth · sign-out.ts|sign-out]]
+- Sign out everywhere: [[app · api · account · sessions · route.ts|sessions route]], same recent sign-in rule
 - Account deletion needs a sign-in from the last 5 minutes ([[app · api · account · route.ts|route]]), then runs in the [[server · services · account.ts|account service]]. Started from [[features · settings · account-settings.tsx|account-settings]]
 
 ## Other people

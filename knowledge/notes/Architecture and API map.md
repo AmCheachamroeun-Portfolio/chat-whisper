@@ -11,6 +11,7 @@ One Next.js app. The browser reads and does everyday writes directly against Fir
 - Shell around signed-in screens: [[features · shell · app-shell.tsx|app-shell.tsx]]
 - Appearance (wallpaper, text size, transparency): [[lib · theme.ts|theme.ts]] and [[features · settings · appearance-controls.tsx|appearance-controls]]
 - Keyboard shortcuts: [[features · shortcuts · shortcut-layer.tsx|shortcut-layer]]
+- [[Search and storage]] and [[Installable app and push]]
 - [[Guest demo]]: the interface with local fictional data
 
 ## What every API request goes through
@@ -37,6 +38,10 @@ One Next.js app. The browser reads and does everyday writes directly against Fir
 | [[features · media · upload.ts\|upload]] | `POST /api/media/sign` | [[app · api · media · sign · route.ts\|route]] | [[server · services · media.ts\|media]] |
 | [[features · media · upload.ts\|upload]] | `POST /api/media/complete` | [[app · api · media · complete · route.ts\|route]] | [[server · services · media.ts\|media]] |
 | [[features · media · media-url.ts\|media-url]] | `GET /api/media/{mediaId}` | [[app · api · media · mediaId · route.ts\|route]] | [[server · services · media.ts\|media]] |
+| [[features · groups · invite-links.tsx\|invite-links]] | `GET/POST/DELETE /api/groups/{conversationId}/invites` | [[app · api · groups · conversationId · invites · route.ts\|route]] | [[server · services · invites.ts\|invites]] |
+| [[features · groups · invite-screen.tsx\|invite-screen]] | `POST /api/invites/preview`, `/join` | [[app · api · invites · join · route.ts\|route]] | [[server · services · invites.ts\|invites]] |
+| [[features · notifications · push.ts\|push]] | `POST/DELETE /api/push/devices`, `POST /api/push/notify` | [[app · api · push · notify · route.ts\|route]] | [[server · services · push.ts\|push]] |
+| [[features · settings · account-settings.tsx\|account-settings]] | `DELETE /api/account/sessions` | [[app · api · account · sessions · route.ts\|route]] | [[server · services · account.ts\|account]] |
 | [[features · presence · presence.ts\|presence]] | `POST /api/presence/sync` | [[app · api · presence · sync · route.ts\|route]] | [[server · services · conversations.ts\|conversations]] |
 
 ## State

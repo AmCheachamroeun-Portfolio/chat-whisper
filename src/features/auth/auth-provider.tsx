@@ -4,6 +4,7 @@ import { onIdTokenChanged } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { useEffect } from 'react';
 import { stopOutbox } from '@/features/chat/outbox';
+import { forgetPushHere } from '@/features/notifications/push';
 import { api } from '@/services/api';
 import { toProfile } from '@/features/profile/profiles';
 import { DEFAULT_PREFERENCES } from '@/lib/constants';
@@ -27,6 +28,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         stop();
         // Signed out elsewhere (another tab, revoked session): remove cached private data.
         if (had) {
+          await Promise.race([forgetPushHere().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 3000))]);
           await stopOutbox(true);
           await purgeAndReload();
           return;

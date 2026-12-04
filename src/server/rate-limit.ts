@@ -15,6 +15,10 @@ export const RATE_LIMITS = {
   mediaRead: [600, 600],
   account: [5, 3600],
   sync: [6, 600],
+  invite: [40, 600],
+  inviteJoin: [20, 600],
+  push: [30, 600],
+  pushNotify: [120, 60],
 } as const satisfies Record<string, readonly [number, number]>;
 
 export type RateLimitName = keyof typeof RATE_LIMITS;

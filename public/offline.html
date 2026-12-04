@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Offline · ChatWhisper</title>
+  <style>
+    :root { color-scheme: light dark; --canvas: #e9edf5; --card: #fbfcfe; --ink: #131823; --muted: #444d60; --accent: #2a60c4; }
+    @media (prefers-color-scheme: dark) { :root { --canvas: #0d111a; --card: #171c27; --ink: #ecf0f8; --muted: #b8c1d2; --accent: #3a70d0; } }
+    body { margin: 0; min-height: 100vh; min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box; background: var(--canvas); color: var(--ink); font: 16px/1.5 ui-sans-serif, system-ui, sans-serif; }
+    main { max-width: 22rem; text-align: center; background: var(--card); border-radius: 28px; padding: 32px 28px; }
+    img { width: 56px; height: 56px; }
+    h1 { font-size: 22px; margin: 16px 0 8px; }
+    p { color: var(--muted); margin: 0 0 20px; }
+    a { display: inline-block; font-weight: 600; color: #fff; background: var(--accent); border-radius: 999px; padding: 11px 26px; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <main>
+    <img src="/icon.svg" alt="">
+    <h1>You’re offline</h1>
+    <p>ChatWhisper needs a connection to load this screen. Drafts and unsent messages stay on this device.</p>
+    <!-- An empty link reloads the address that failed, without needing a script. -->
+    <a href="">Try again</a>
+  </main>
+</body>
+</html>

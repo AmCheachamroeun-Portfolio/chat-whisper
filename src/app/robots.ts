@@ -6,7 +6,7 @@ export default function robots(): MetadataRoute.Robots {
     rules: {
       userAgent: '*',
       allow: '/',
-      disallow: ['/api/', '/chats', '/contacts', '/notifications', '/settings', '/onboarding', '/verify-email'],
+      disallow: ['/api/', '/chats', '/contacts', '/notifications', '/settings', '/onboarding', '/verify-email', '/invite'],
     },
     sitemap: `${appUrl()}/sitemap.xml`,
   };

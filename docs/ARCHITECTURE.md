@@ -13,6 +13,9 @@ One Next.js application. Reading and everyday writing go directly from the brows
 | Presence and typing | Sign uploads, confirm uploads, issue file links |
 | | Pin and unpin messages, open Saved Messages |
 | | Delete account, repair presence access |
+| | Invite links, group permissions |
+| | Register a device for push, send notifications |
+| | Sign out everywhere |
 
 There is no separate backend and no custom socket server.
 
@@ -65,9 +68,23 @@ Firestore is the authority on who belongs to a conversation. After a change, the
 ## Offline storage
 
 - Firestore's own cache (40 MB, shared across tabs) holds synced data.
-- Dexie holds only drafts (30 days, at most 50) and unsent messages (7 days), in a database per account.
+- Dexie holds drafts (30 days, at most 50), unsent messages (30 days) and any wallpaper pictures you chose, in a database per account.
+- Tabs of the same account tell each other when drafts or the unsent queue change (`BroadcastChannel`).
 - Without IndexedDB, both fall back to memory for the session.
 - Signing out deletes them. Before reading anything, a different account clears what the previous one left.
+- **Settings → Media & storage** shows estimated usage and clears cached messages, app files, or drafts and unsent messages separately. Clearing cached messages first waits for pending writes to reach the server. Firestore cannot evict one conversation from its cache, so cached messages are cleared all together.
+
+## Search
+
+Search runs in the browser. It covers messages already loaded or cached, and on request reads older history in bounded steps (three pages of 100 per press in one conversation; across conversations, the newest 100 messages of the 10 most recent). Filters: words, sender, date range, and media, documents, voice or links. The screen states how far it has looked. No search service is used and no collection is read whole.
+
+## Installable app
+
+`public/sw.js` keeps only the app's own build files and artwork, plus a static offline page. Pages, API responses, messages and attachments are never put in its cache. `/sw-version` names the build so a new deployment is noticed; the new worker waits until the person chooses **Update**. It is registered in production only (and in development only if push is switched on, with caching disabled).
+
+## Push notifications
+
+Optional. Each browser that switches it on registers its Firebase Installation ID with the server. After a message is stored, the sender's browser asks `POST /api/push/notify`; the server reads the stored message back, checks the sender wrote it within the last five minutes, applies each recipient's membership, block, mute and privacy choices, announces each message once, and sends data-only messages that the service worker displays. If the sender's app closes before that request, no push is sent: there is no server-side trigger, which would need Cloud Functions on a paid plan.
 
 ## State
 
@@ -94,6 +111,8 @@ Tokens (colours, radius, shadow) are CSS variables in `app/globals.css`, with li
 
 **Materials.** Frosted glass is used for floating chrome (navigation rail, tab bar, headers, composer, menus, panels), never behind message text in bulk. It becomes solid when the browser cannot blur, when reduced transparency or higher contrast is requested, when chosen in Appearance, and on devices reporting 2 GB of memory or 2 processor cores or fewer.
 
-**Wallpapers** are eight small SVG files in `public/wallpapers/` (about 1–2.5 KB each, a light and dark version of Tide, Silk, Contour and Ridge), plus "Plain". The choice, text size and transparency are stored in `localStorage` under `cw:appearance` and applied before the first paint (`lib/theme.ts`).
+**Wallpapers** are twelve small SVG files in `public/wallpapers/` (about 1–2.5 KB each, a light and dark version of Tide, Silk, Contour, Ridge, Halo and Strata), plus "Plain". A conversation can have its own: a bundled one (saved with your settings for that chat) or your own picture (compressed, kept only on the device).
+
+**Appearance** (wallpaper, text size, spacing, motion, transparency) is stored in `localStorage` under `cw:appearance` and applied before the first paint (`lib/theme.ts`). Optionally, per device, it is copied between your devices through one private document, written at most once per 1.5 seconds of changes.
 
 **Shortcuts** (`features/shortcuts/`) press the same visible controls a pointer would, so they cannot do anything the screen does not offer.

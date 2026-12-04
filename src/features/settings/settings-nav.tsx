@@ -1,6 +1,6 @@
 'use client';
 
-import { Ban, Bell, ChevronLeft, ChevronRight, HardDrive, KeyRound, LogOut, Palette, Shield, UserRound, type LucideIcon } from 'lucide-react';
+import { Ban, Bell, ChevronLeft, ChevronRight, HardDrive, KeyRound, LogOut, MonitorDown, Palette, Shield, UserRound, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
@@ -17,6 +17,7 @@ export const SETTINGS: Array<{ href: string; label: string; icon: LucideIcon }> 
   { href: '/settings/notifications', label: 'Notifications', icon: Bell },
   { href: '/settings/appearance', label: 'Appearance', icon: Palette },
   { href: '/settings/storage', label: 'Media & storage', icon: HardDrive },
+  { href: '/settings/app', label: 'Install & updates', icon: MonitorDown },
   { href: '/settings/blocked', label: 'Blocked people', icon: Ban },
 ];
 
@@ -54,7 +55,7 @@ export function SettingsShell({ children }: { children: ReactNode }) {
         {children}
       </div>
       <ConfirmDialog open={confirm} title="Sign out with unsent messages?" confirmLabel="Sign out" loading={busy}
-        body={`${unsent} unsent ${unsent === 1 ? 'message' : 'messages'} and your drafts are stored only on this device and will be deleted.`}
+        body={`${unsent} unsent ${unsent === 1 ? 'message' : 'messages'}, your drafts and any wallpaper pictures are stored only on this device and will be deleted.`}
         onClose={() => setConfirm(false)} onConfirm={() => { setBusy(true); void logOut(); }} />
     </div>
   );

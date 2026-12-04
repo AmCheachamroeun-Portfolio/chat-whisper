@@ -16,17 +16,31 @@ export const LIMITS = {
   fileBytes: 10 * 1024 * 1024,
   voiceBytes: 10 * 1024 * 1024,
   voiceSeconds: 300,
+  videoBytes: 25 * 1024 * 1024,
   avatarBytes: 4 * 1024 * 1024,
   imageMaxEdge: 1920,
   forwardTargets: 5,
   pins: 5,
   sharedPage: 24,
+  /** Messages one person can delete for themselves in one conversation. */
+  hiddenMessages: 500,
+  /** Messages that can be selected for a bulk action. */
+  selection: 30,
+  /** Older pages fetched automatically to reach a referenced message. */
+  seekPages: 10,
+  searchBatch: 100,
+  /** Conversations one "check online" press reads from. */
+  searchChats: 10,
+  exportMessages: 2000,
+  activeInvites: 10,
+  pushDevices: 5,
 } as const;
 
 /** Shown wherever the words of a deleted message used to be. */
 export const DELETED_PREVIEW = 'Message deleted';
 
 export const IMAGE_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'] as const;
+export const VIDEO_MIME_TYPES = ['video/mp4', 'video/webm', 'video/quicktime'] as const;
 export const AUDIO_MIME_TYPES = ['audio/webm', 'audio/mp4', 'audio/ogg', 'audio/mpeg', 'audio/aac'] as const;
 
 /** Extension → MIME. HTML, SVG and executables are deliberately excluded. */
@@ -44,6 +58,8 @@ export const FILE_TYPES: Record<string, string> = {
   ppt: 'application/vnd.ms-powerpoint',
   pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
 };
+
+export const DEFAULT_GROUP_PERMISSIONS = { send: 'all', edit: 'admins', add: 'admins', pin: 'admins' } as const;
 
 export const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'] as const;
 

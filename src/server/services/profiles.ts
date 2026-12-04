@@ -45,8 +45,9 @@ export async function createProfile(uid: string, email: string, input: z.output<
 
 export async function updateProfile(uid: string, input: z.output<typeof updateProfileSchema>) {
   const profileRef = col('publicProfiles').doc(uid);
-  const { avatarMediaId, username, ...rest } = input;
+  const { avatarMediaId, username, bio, bioVisibility, ...rest } = input;
   const patch: Record<string, unknown> = { ...rest };
+  const detailsRef = col('profileDetails').doc(uid);
   if (avatarMediaId !== undefined) {
     patch.avatarMediaId = avatarMediaId;
     patch.avatarUrl = avatarMediaId ? await avatarUrlFor(uid, avatarMediaId, 'avatar') : null;
@@ -54,12 +55,29 @@ export async function updateProfile(uid: string, input: z.output<typeof updatePr
   const previousAvatar = await adminDb().runTransaction(async (tx) => {
     const current = (await tx.get(profileRef)).data();
     if (!current) throw notFound('Profile not found.');
-    if (username && username !== current.username) {
-      const nameRef = col('usernames').doc(username);
-      if ((await tx.get(nameRef)).exists) throw taken();
-      tx.create(nameRef, { uid });
+    const renaming = !!username && username !== current.username;
+    const moving = bio !== undefined || bioVisibility !== undefined;
+    // All reads come before the first write.
+    const claimed = renaming && (await tx.get(col('usernames').doc(username!))).exists;
+    const hidden = moving && bio === undefined && current.bioVisibility === 'contacts'
+      ? ((await tx.get(detailsRef)).data()?.bio as string | undefined) ?? ''
+      : null;
+    if (claimed) throw taken();
+
+    if (renaming) {
+      tx.create(col('usernames').doc(username!), { uid });
       tx.delete(col('usernames').doc(current.username));
       patch.username = username;
+    }
+    // A bio limited to contacts is moved out of the public record altogether, so the
+    // database rules, not the interface, decide who can read it.
+    if (moving) {
+      const visibility = bioVisibility ?? current.bioVisibility ?? 'everyone';
+      const text = bio ?? hidden ?? (current.bio as string | undefined) ?? '';
+      patch.bioVisibility = visibility;
+      patch.bio = visibility === 'contacts' ? '' : text;
+      if (visibility === 'contacts') tx.set(detailsRef, { bio: text });
+      else tx.delete(detailsRef);
     }
     if (Object.keys(patch).length) tx.update(profileRef, patch);
     return current.avatarMediaId as string | null;

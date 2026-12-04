@@ -1,9 +1,10 @@
 /** All Firestore reads and writes for conversations and messages. */
 import {
-  collection, deleteField, doc, getDoc, getDocFromServer, getDocsFromCache, increment, serverTimestamp,
+  arrayUnion, collection, deleteField, doc, getDoc, getDocFromServer, getDocsFromCache, increment, serverTimestamp,
   setDoc, Timestamp, updateDoc, writeBatch, type DocumentSnapshot,
 } from 'firebase/firestore';
 import { useSession } from '@/features/auth/session';
+import { announceMessage } from '@/features/notifications/push';
 import { firebase } from '@/lib/firebase/client';
 import type { OutboxItem } from '@/lib/indexeddb/db';
 import type { Conversation, ConversationState, Member, Message, PinRef, Receipt } from '@/types/models';
@@ -31,6 +32,7 @@ export function toConversation(snapshot: DocumentSnapshot): Conversation {
   return {
     id: snapshot.id, type: d.type, memberIds: d.memberIds ?? [], participants: d.participants ?? [],
     locked: !!d.locked, pins: toPins(d.pins), name: d.name ?? '', description: d.description ?? '', avatarUrl: d.avatarUrl ?? null,
+    ...(d.permissions ? { permissions: d.permissions } : {}),
     createdBy: d.createdBy, lastActivityAt: millis(d.lastActivityAt), messageCount: d.messageCount ?? 0,
     lastMessage: d.lastMessage ?? null, hasPendingWrites: snapshot.metadata.hasPendingWrites,
   };
@@ -101,6 +103,7 @@ export async function commitMessage(uid: string, item: OutboxItem, caughtUp: boo
   await batch.commit();
   // Sending something means you have read everything before it.
   void shareReceipt(item.conversationId, uid);
+  announceMessage(item.conversationId, item.id);
 }
 
 export async function messageExists(cid: string, mid: string): Promise<boolean> {
@@ -186,5 +189,19 @@ export async function migrateReadState(uid: string, conversation: Pick<Conversat
   }
 }
 
-export const setConversationState = (uid: string, cid: string, patch: Partial<ConversationState>) =>
-  setDoc(doc(firebase().db, 'users', uid, 'conversationStates', cid), patch, { merge: true });
+const stateDoc = (uid: string, cid: string) => doc(firebase().db, 'users', uid, 'conversationStates', cid);
+
+export type StatePatch = Partial<Omit<ConversationState, 'clearedAt' | 'hidden'>>;
+
+export const setConversationState = (uid: string, cid: string, patch: StatePatch) =>
+  setDoc(stateDoc(uid, cid), patch, { merge: true });
+
+/** "Delete for me": only this person's view changes. */
+export const hideMessages = (uid: string, cid: string, ids: string[]) =>
+  setDoc(stateDoc(uid, cid), { hidden: arrayUnion(...ids) }, { merge: true });
+
+/** Hides everything up to now from this person. Nothing is removed from the server. */
+export async function clearHistory(uid: string, cid: string, messageCount: number) {
+  await setDoc(stateDoc(uid, cid), { clearedAt: serverTimestamp(), hidden: [], markedUnread: false }, { merge: true });
+  await markRead(cid, uid, messageCount);
+}
