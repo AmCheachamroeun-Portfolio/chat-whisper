@@ -77,6 +77,19 @@ export async function syncMembership(cid: string, before: string[], after: strin
   }
 }
 
+const DRAIN_EVERY_MS = 60_000;
+let drainedAt = 0;
+
+/**
+ * Lets any ordinary request finish waiting repairs, at most once a minute on each
+ * server instance, so a removed person's access does not wait for the next group change.
+ */
+export async function drainMirrorRepairsOccasionally(now = Date.now()): Promise<void> {
+  if (now - drainedAt < DRAIN_EVERY_MS) return;
+  drainedAt = now;
+  await drainMirrorRepairs();
+}
+
 /** Completes mirror writes that failed earlier. Costs one read when there are none. Never throws. */
 export async function drainMirrorRepairs(max = 5): Promise<void> {
   try {

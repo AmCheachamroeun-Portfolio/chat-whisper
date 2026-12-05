@@ -96,6 +96,9 @@ export async function completeUpload(uid: string, mediaId: string) {
   const record = (await ref.get()).data();
   if (!record || record.ownerId !== uid) throw notFound('Upload not found.');
 
+  // Set aside by the owner's clean-up tool; completing it again must not bring it back.
+  if (record.status === 'retiring') throw notFound('Upload not found.');
+
   if (record.status !== 'ready') {
     const { sdk } = cloudinaryClient();
     let asset;

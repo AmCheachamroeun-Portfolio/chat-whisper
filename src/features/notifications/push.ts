@@ -3,7 +3,7 @@
 import { ensureServiceWorker, supportsServiceWorker, tellWorkerUser } from '@/features/pwa/service-worker';
 import { isAppleMobile, isStandalone } from '@/features/pwa/store';
 import { isPushConfigured, vapidKey } from '@/lib/env/client';
-import { firebaseApp } from '@/lib/firebase/client';
+import { auth, firebaseApp } from '@/lib/firebase/client';
 import { api, ClientError } from '@/services/api';
 
 /**
@@ -124,7 +124,72 @@ export async function refreshPush(uid: string) {
 
 /** After a message is stored, asks the server to notify the others. A failure never affects sending. */
 export function announceMessage(conversationId: string, messageId: string) {
+  const uid = auth().currentUser?.uid;
   // Saved Messages has nobody to tell.
-  if (!isPushConfigured || conversationId.startsWith('s_')) return;
-  void api('/api/push/notify', { body: { conversationId, messageId } }).catch(() => {});
+  if (!isPushConfigured || !uid || conversationId.startsWith('s_')) return;
+  const item: Announcement = { uid, conversationId, messageId, at: Date.now() };
+  // Written down first, so closing the app mid-request doesn't lose it.
+  writeQueue([...readQueue().filter((a) => a.messageId !== messageId), item]);
+  void deliver(item);
+}
+
+/*
+ * Announcements the server has not yet confirmed. Delivery is still best effort:
+ * the server only accepts a message for a few minutes after it was written, so
+ * anything older is dropped, and nothing runs while the app is closed.
+ */
+const QUEUE_KEY = 'cw:announce';
+const QUEUE_LIMIT = 20;
+/** Slightly inside the server's own five-minute limit. */
+const ANNOUNCE_FOR_MS = 4.5 * 60_000;
+const RETRY_AFTER_MS = 20_000;
+interface Announcement { uid: string; conversationId: string; messageId: string; at: number }
+
+function readQueue(): Announcement[] {
+  try {
+    const value = JSON.parse(localStorage.getItem(QUEUE_KEY) ?? '[]') as unknown;
+    if (!Array.isArray(value)) return [];
+    return (value as Announcement[]).filter((a) => typeof a?.uid === 'string' && typeof a.conversationId === 'string'
+      && typeof a.messageId === 'string' && Date.now() - a.at < ANNOUNCE_FOR_MS);
+  } catch {
+    return [];
+  }
+}
+
+function writeQueue(items: Announcement[]) {
+  try {
+    if (items.length) localStorage.setItem(QUEUE_KEY, JSON.stringify(items.slice(-QUEUE_LIMIT)));
+    else localStorage.removeItem(QUEUE_KEY);
+  } catch { /* without storage there is one attempt */ }
+}
+
+const delivering = new Set<string>();
+let retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+async function deliver({ uid, conversationId, messageId }: Announcement) {
+  if (delivering.has(messageId) || auth().currentUser?.uid !== uid) return;
+  delivering.add(messageId);
+  try {
+    await api('/api/push/notify', { body: { conversationId, messageId }, keepalive: true });
+    writeQueue(readQueue().filter((a) => a.messageId !== messageId));
+  } catch (error) {
+    const code = error instanceof ClientError ? error.code : '';
+    // Anything else is a refusal that asking again would not change.
+    if (['network', 'push_retry', 'rate_limited', 'internal'].includes(code)) {
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(flushAnnouncements, RETRY_AFTER_MS);
+    } else {
+      writeQueue(readQueue().filter((a) => a.messageId !== messageId));
+    }
+  } finally {
+    delivering.delete(messageId);
+  }
+}
+
+/** Retries whatever is still waiting for the signed-in account. */
+export function flushAnnouncements() {
+  if (!isPushConfigured || !navigator.onLine) return;
+  const items = readQueue();
+  writeQueue(items);
+  items.forEach((item) => void deliver(item));
 }

@@ -20,7 +20,7 @@ export interface SharedPage {
   done: boolean;
   loading: boolean;
   failed: boolean;
-  /** For links: how many text messages have been read so far. */
+  /** For links: how many messages have been read so far. */
   scanned: number;
 }
 
@@ -82,7 +82,7 @@ export function SharedMediaView({ tab, page, onChoose, onMore, onShow }: {
               </ul>
             )}
           {tab === 'link' && !!onMore && !!page?.scanned && (
-            <p className="mt-2 text-center text-[12px] text-faint">{page.done ? 'All text messages checked.' : `Checked the newest ${page.scanned} text messages.`} Links in captions aren’t listed.</p>
+            <p className="mt-2 text-center text-[12px] text-faint">{page.done ? 'All messages checked.' : `Checked the newest ${page.scanned} messages.`}</p>
           )}
           {onMore && page && !page.done && (page.scanned > 0 || page.failed) && (
             <button type="button" disabled={page.loading} onClick={onMore}

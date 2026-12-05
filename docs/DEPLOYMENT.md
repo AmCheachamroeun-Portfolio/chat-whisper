@@ -4,6 +4,26 @@ The repository owner has deployed the app to Vercel. These steps describe doing 
 
 If your Vercel project is connected to the GitHub repository, **pushing to the production branch deploys the site**.
 
+## Releasing the 5 December 2026 completion release
+
+Type checked, linted (changed files) and built once without service credentials. **Not tested.**
+
+1. Run `npm install` (one new dependency, `uqr`, which draws QR codes).
+2. Run `npm run check`, `npm run test:rules` and `npm run test:e2e:emulator`, then work through [TEST_PLAN.md](TEST_PLAN.md) on a preview deployment with a separate Firebase project. Fix failures first.
+3. Fill in `src/lib/legal.ts`.
+4. Review the differences in `firestore.rules` and `database.rules.json`. If any earlier release below was never deployed, this one includes its rules; deploy its indexes too.
+5. At a quiet moment, deploy the app and **immediately afterwards** the rules: `npx firebase deploy --only firestore:rules,firestore:indexes,database`. No index changed in this release.
+6. Optional: `node --env-file=.env.local scripts/migrate-read-positions.mjs` (preview), then with `--apply`.
+
+Why the two must go out together:
+
+- New app with old rules: new accounts, and anyone changing the new settings, cannot save preferences; contact requests do not load; the typing preference is refused by the old Realtime Database rules.
+- New rules with an old tab still open: some long or multi-line messages may be refused until that tab reloads or accepts the update.
+
+Optional environment variables, both off by default: `NEXT_PUBLIC_FIREBASE_APPCHECK_SITE_KEY` and `APP_CHECK_ENFORCE` (see [SECURITY.md](SECURITY.md#app-check-optional-off)). Existing data needs no migration; contacts and conversations are unchanged, and browsers upgrade their local database by themselves.
+
+**Rolling back** the app while keeping the new rules leaves the old app subject to the second point above; redeploy the matching rules from Git with it. Files waiting to be sent stay on the device, unused, until you roll forward.
+
 ## Releasing the 5 December 2026 feature release
 
 This release has only been linted, type checked and built without service credentials. Test it before it reaches the live site, and remember that **pushing to the production branch deploys it**.
@@ -104,8 +124,9 @@ Use two real accounts in two browsers.
 - If you ever enable Blaze, set a budget alert first. Budget alerts notify you; they do not stop spending.
 - Rotate the service account key if it may have leaked: create a new one, update Vercel, delete the old one.
 - Deploy rule or index changes before (or together with) app code that depends on them.
-- Consider restricting the Firebase web API key to your domains in Google Cloud, and adding Firebase App Check (not implemented here).
-- Add a privacy policy and terms before inviting the public.
+- Consider restricting the Firebase web API key to your domains in Google Cloud, and setting up App Check ([SECURITY.md](SECURITY.md#app-check-optional-off)).
+- Complete the privacy policy and terms (`src/lib/legal.ts`) before inviting the public.
+- Read new reports now and then: `node --env-file=.env.local scripts/reports.mjs`. Nothing notifies you.
 
 ## Rolling back
 

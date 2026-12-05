@@ -8,7 +8,7 @@ import { ClientError } from '@/services/api';
 const FLUSH_MS = 8000;
 /** These match public/sw.js. */
 const APP_FILES = 'cw-static-';
-const KEEP = ['/offline.html', '/icon.svg', '/icons/icon-192.png'];
+const KEEP = ['/offline.html', '/offline.js', '/icon.svg', '/icons/icon-192.png'];
 
 /**
  * Removes cached conversations from this device. Drafts, unsent messages and chosen

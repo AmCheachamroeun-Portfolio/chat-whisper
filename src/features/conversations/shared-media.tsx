@@ -17,7 +17,7 @@ const empty: Page = { items: [], cursor: null, done: false, loading: false, fail
 /**
  * What has been shared in a conversation, newest first, one bounded page at a time.
  * Nothing is read until a tab is opened, and previews load only near the screen.
- * Links are found by reading text messages here; no address is ever visited.
+ * Links are found by reading messages and captions here; no address is ever visited.
  */
 export function SharedMedia({ cid, state, onShow }: {
   cid: string;
@@ -33,8 +33,9 @@ export function SharedMedia({ cid, state, onShow }: {
     setPages((p) => ({ ...p, [kind]: { ...(p[kind] ?? empty), loading: true, failed: false } }));
     try {
       const size = kind === 'link' ? LIMITS.searchBatch : LIMITS.sharedPage;
+      // Links can sit in text messages or in captions, so that tab reads every kind.
       const snapshot: QuerySnapshot<DocumentData> = await getDocs(query(
-        messagesCol(cid), where('type', '==', kind === 'link' ? 'text' : kind), orderBy('createdAt', 'desc'),
+        messagesCol(cid), ...(kind === 'link' ? [] : [where('type', '==', kind)]), orderBy('createdAt', 'desc'),
         ...(after ? [startAfter(after)] : []), limit(size),
       ));
       const messages = snapshot.docs.map(toMessage);

@@ -64,6 +64,25 @@ function BioVisibilityChoice() {
   );
 }
 
+function WhoCanMessageChoice() {
+  const current = useSession((s) => s.preferences.whoCanMessage);
+  const ready = useSession((s) => s.preferencesLoaded);
+  return (
+    <div className="py-3.5">
+      <p id="who-can-message" className="font-medium">Who can start a chat with you</p>
+      <p className="mt-0.5 text-[13.5px] text-faint">With “My contacts”, only people you have added can open a new chat or add you to a group. Others can send a request first. Chats and groups you’re already in stay as they are, and anyone with an invite link can still share it with you.</p>
+      <div role="radiogroup" aria-labelledby="who-can-message" className="mt-2.5 grid grid-cols-2 gap-1 rounded-full bg-hover p-[3px]">
+        {(['everyone', 'contacts'] as const).map((value) => (
+          <label key={value} className={cn('flex h-9 cursor-pointer items-center justify-center rounded-full text-[14px] font-medium has-focus-visible:outline-2 has-focus-visible:outline-accent-text', current === value ? 'bg-surface shadow-bubble' : 'text-muted')}>
+            <input type="radio" name="who-can-message" className="sr-only" checked={current === value} disabled={!ready} onChange={() => savePreference('whoCanMessage', value)} />
+            {value === 'everyone' ? 'Everyone' : 'My contacts'}
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function PrivacySettings() {
   return (
     <SettingsPage title="Privacy">
@@ -71,11 +90,18 @@ export function PrivacySettings() {
         <div className="divide-y divide-line">
           <Toggle name="showOnline" label="Show when I’m online" description="Only people who share a conversation with you can see this." />
           <Toggle name="showLastSeen" label="Show my last seen time" description="Turning this off also removes the saved time." />
+          <Toggle name="showTyping" label="Show when I’m typing" description="You can still see when others are typing." />
         </div>
       </Group>
       <Group title="Conversations">
         <div className="divide-y divide-line">
-          <Toggle name="readReceipts" label="Read receipts" description="Share when you’ve read messages, and see when others have read yours. Turn it off and neither works." />
+          <Toggle name="readReceipts" label="Read receipts" description="Share when you’ve read messages, and see when others have read yours. Turning it off removes the read marks you’ve shared, and hides other people’s from you." />
+        </div>
+      </Group>
+      <Group title="Requests">
+        <div className="divide-y divide-line">
+          <WhoCanMessageChoice />
+          <Toggle name="allowRequests" label="Allow contact requests" description="Turn off to stop new requests arriving. Ones already waiting stay until you answer them." />
         </div>
       </Group>
       <Group title="Profile">
@@ -86,7 +112,7 @@ export function PrivacySettings() {
         <p className="pb-4 text-[14px] text-muted">Signed-in people who know your account, such as anyone you share a conversation with, can still see your name and photo. Your email is never shown.</p>
       </Group>
       <p className="text-[14px]"><Link href="/settings/blocked" className="font-medium text-accent-text">Manage blocked people</Link></p>
-      <p className="text-[13px] text-faint">Messages are protected in transit and access is restricted to conversation members. ChatWhisper does not use end-to-end encryption.</p>
+      <p className="text-[13px] text-faint">Messages are protected in transit and access is restricted to conversation members. ChatWhisper does not use end-to-end encryption. <Link href="/privacy" className="font-medium text-accent-text">Privacy policy</Link></p>
     </SettingsPage>
   );
 }
@@ -152,6 +178,7 @@ export function BlockedSettings() {
   const actions = usePersonActions();
   return (
     <SettingsPage title="Blocked people">
+      <p className="text-[13.5px] text-faint">Someone you block can’t open a chat with you, send you a request, add you to a group or see when you’re online, and your direct chat with them stops accepting messages. In groups you both belong to, you still see each other’s messages, reactions, typing and read marks, though not online status. Leave the group if you don’t want that.</p>
       {blocked === null ? <div className="flex justify-center py-8"><Spinner label="Loading" /></div> : blocked.length === 0 ? (
         <EmptyState title="No one is blocked">Block someone from their profile or a conversation’s details.</EmptyState>
       ) : (

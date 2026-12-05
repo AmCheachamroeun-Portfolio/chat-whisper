@@ -26,7 +26,7 @@ export function NotificationsScreen() {
       <div className="scroll-area flex-1">
         <div className="mx-auto max-w-xl px-3 py-3">
           {!loaded ? <RowSkeletons count={4} /> : items.length === 0 ? (
-            <EmptyState icon={Bell} title="Nothing new">Group invitations and role changes appear here. New messages show in your chats.</EmptyState>
+            <EmptyState icon={Bell} title="Nothing new">Group invitations, role changes and accepted contact requests appear here. New messages show in your chats.</EmptyState>
           ) : (
             <ul className="rounded-[18px] border border-line bg-surface/85 p-1">
               {items.map((n) => {

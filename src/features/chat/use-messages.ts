@@ -1,12 +1,14 @@
 'use client';
 
 import {
-  documentId, getDoc, getDocs, limit, onSnapshot, orderBy, query, startAfter, doc, where, type DocumentSnapshot,
+  documentId, getDoc, getDocs, limit, onSnapshot, orderBy, query, startAfter, doc, Timestamp, waitForPendingWrites, where,
+  type DocumentSnapshot,
 } from 'firebase/firestore';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { LIMITS } from '@/lib/constants';
+import { firebase } from '@/lib/firebase/client';
 import type { Member, Message, Receipt } from '@/types/models';
-import { applyLiveWindow, applyUpdates } from './model';
+import { applyLiveWindow, applyUpdates, onlyHeld } from './model';
 import { membersCol, messagesCol, onMessageWritten, receiptsCol, toMember, toMessage, toReceipt } from './repository';
 
 /** The live window grows with new arrivals, so recent messages keep updating, up to this many pages. */
@@ -15,6 +17,8 @@ const MAX_LIVE_PAGES = 4;
 const SLIDE_ALLOWANCE = 10;
 /** Older pages that stay live. Pages loaded beyond this are read once. */
 const MAX_OLDER_LISTENERS = 4;
+/** Most recent edits and deletions followed for the pages that were read once. */
+const CHANGES_LIMIT = 50;
 
 interface State {
   messages: Message[];
@@ -25,10 +29,13 @@ interface State {
   error: 'denied' | 'failed' | null;
   /** Goes up when history is reset after a long disconnect. */
   epoch: number;
+  /** Set once a page has been read without a listener: changes after this time are followed. */
+  followSince: number | null;
 }
 
 const start: State = {
   messages: [], loading: true, exhausted: false, loadingOlder: false, fromCache: true, error: null, epoch: 0,
+  followSince: null,
 };
 
 /**
@@ -66,6 +73,7 @@ export function useMessages(cid: string) {
           error: null,
           loadingOlder: reset ? false : s.loadingOlder,
           epoch: reset ? s.epoch + 1 : s.epoch,
+          followSince: reset ? null : s.followSince,
         };
       });
       if (!fromCache) {
@@ -135,12 +143,27 @@ export function useMessages(cid: string) {
       const snapshot = await getDocs(page);
       snapshot.docs.forEach((d) => readOnce.current.add(d.id));
       accept(snapshot.docs, snapshot.metadata.fromCache);
+      // The newest message's time comes from the server, so this device's clock doesn't matter.
+      setState((s) => (s.epoch !== epoch || s.followSince !== null ? s : { ...s, followSince: s.messages.at(-1)?.createdAt ?? 0 }));
     } catch {
       // Scrolling again retries.
     } finally {
       finish();
     }
   }, [cid, oldestId, state.epoch]);
+
+  // Pages read once have no listener of their own. One bounded listener for edits and one
+  // for deletions keeps them honest, and neither exists until history is that long.
+  const { followSince } = state;
+  useEffect(() => {
+    if (followSince === null) return;
+    const stops = (['editedAt', 'deletedAt'] as const).map((field) => onSnapshot(
+      query(messagesCol(cid), where(field, '>', Timestamp.fromMillis(followSince)), orderBy(field, 'desc'), limit(CHANGES_LIMIT)),
+      (snapshot) => setState((s) => ({ ...s, messages: applyUpdates(s.messages, onlyHeld(s.messages, snapshot.docs.map(toMessage))) })),
+      () => {},
+    ));
+    return () => stops.forEach((stop) => stop());
+  }, [cid, followSince]);
 
   /** Re-reads one message that no listener covers, after this user changed it. */
   const refresh = useCallback(async (mid: string) => {
@@ -169,9 +192,22 @@ export function useMembers(cid: string) {
 }
 
 /** When the others last read this conversation, for people who share that. At most one record per member. */
-export function useReceipts(cid: string) {
+export function useReceipts(cid: string, enabled: boolean) {
   const [receipts, setReceipts] = useState<Receipt[]>([]);
-  useEffect(() => onSnapshot(receiptsCol(cid), (s) => setReceipts(s.docs.map(toReceipt)), () => setReceipts([])), [cid]);
+  useEffect(() => {
+    if (!enabled) return;
+    let stop = () => {};
+    let closed = false;
+    const listen = (retry: boolean) => {
+      stop = onSnapshot(receiptsCol(cid), (s) => setReceipts(s.docs.map(toReceipt)), () => {
+        setReceipts([]);
+        // Just after turning receipts back on, the server may not have the new setting yet.
+        if (retry) void waitForPendingWrites(firebase().db).then(() => { if (!closed) listen(false); }).catch(() => {});
+      });
+    };
+    listen(true);
+    return () => { closed = true; stop(); setReceipts([]); };
+  }, [cid, enabled]);
   return receipts;
 }
 

@@ -20,21 +20,24 @@ interface Measured {
   quota: number | null;
   appFiles: number;
   wallpapers: Record<string, number>;
+  files: Record<string, number>;
   persistent: boolean;
 }
 
 async function measure(): Promise<Measured> {
   const store = await localStore();
-  const [estimate, appFiles, pictures] = await Promise.all([
+  const [estimate, appFiles, pictures, files] = await Promise.all([
     navigator.storage?.estimate().catch(() => null) ?? null,
     appFileBytes().catch(() => 0),
     store.listWallpapers().catch(() => []),
+    store.listFiles().catch(() => []),
   ]);
   return {
     total: estimate?.usage ?? null,
     quota: estimate?.quota ?? null,
     appFiles,
     wallpapers: Object.fromEntries(pictures.map((p) => [p.key, p.image.size])),
+    files: Object.fromEntries(files.map((f) => [f.conversationId, f.size])),
     persistent: store.persistent,
   };
 }
@@ -70,8 +73,10 @@ export function StorageSettings() {
   useEffect(() => { void refresh(); }, [refresh]);
 
   const wallpaperBytes = Object.values(measured?.wallpapers ?? {}).reduce((a, b) => a + b, 0);
+  const fileCount = Object.keys(measured?.files ?? {}).length;
+  const fileBytes = Object.values(measured?.files ?? {}).reduce((a, b) => a + b, 0);
   const textBytes = written.reduce((a, [, text]) => a + bytesOf(text), 0) + unsent.reduce((a, i) => a + bytesOf(i.text), 0);
-  const other = measured?.total != null ? Math.max(0, measured.total - measured.appFiles - wallpaperBytes - textBytes) : null;
+  const other = measured?.total != null ? Math.max(0, measured.total - measured.appFiles - wallpaperBytes - fileBytes - textBytes) : null;
 
   const run = async () => {
     setBusy(true);
@@ -87,6 +92,8 @@ export function StorageSettings() {
       } else {
         written.forEach(([cid]) => saveDraft(cid, ''));
         for (const item of unsent) await discard(item.id);
+        const store = await localStore();
+        for (const cid of Object.keys(measured?.files ?? {})) await store.removeFile(cid);
         toast('Drafts and unsent messages removed');
       }
       setConfirm(null);
@@ -122,6 +129,7 @@ export function StorageSettings() {
             <Line label="Cached conversations and other site data" note="An estimate. The browser doesn’t report it separately." value={other === null ? 'Unknown' : formatBytes(other)} />
             <Line label="Drafts" note={count(written.length, 'draft')} value={formatBytes(written.reduce((a, [, t]) => a + bytesOf(t), 0))} />
             <Line label="Unsent messages" note={count(unsent.length, 'message')} value={formatBytes(unsent.reduce((a, i) => a + bytesOf(i.text), 0))} />
+            <Line label="Files waiting to be sent" note={`${count(fileCount, 'file')}, kept for up to 7 days`} value={formatBytes(fileBytes)} />
             <Line label="Your wallpaper pictures" note={count(Object.keys(measured.wallpapers).length, 'picture')} value={formatBytes(wallpaperBytes)} />
             <Line label="App files" value={formatBytes(measured.appFiles)} />
           </dl>
@@ -129,12 +137,12 @@ export function StorageSettings() {
         {measured && !measured.persistent && <p role="status" className="pb-3.5 text-[13.5px] text-danger">Local storage is unavailable or full, so drafts and unsent messages last only until you close this tab.</p>}
       </Group>
 
-      <ByConversation wallpapers={measured?.wallpapers ?? {}} onChanged={refresh} />
+      <ByConversation wallpapers={measured?.wallpapers ?? {}} files={measured?.files ?? {}} onChanged={refresh} />
 
       <Group title="Free up space">
         <div className="divide-y divide-line">
           <Action title="Cached messages" label="Clear cached messages…" onClick={() => setConfirm('messages')}
-            body="Removes conversations saved for offline reading. They download again as you open them. Drafts, unsent messages and wallpapers stay." />
+            body="Removes conversations saved for offline reading. They download again as you open them. Drafts, unsent messages, files waiting to be sent and wallpapers stay." />
           <Action title="App files" label="Clear app files…" onClick={() => setConfirm('files')}
             body="Removes the saved copy of the app’s own code and artwork. It is fetched again next time." />
           <Action title="Drafts and unsent messages" label="Remove them…" onClick={() => setConfirm('mine')}
@@ -148,13 +156,13 @@ export function StorageSettings() {
         confirmLabel={confirm === 'mine' ? 'Remove' : 'Clear'}
         body={confirm === 'messages' ? 'The app will reload. You’ll need a connection to read older conversations again.'
           : confirm === 'files' ? 'ChatWhisper may not open offline until it has been loaded again.'
-          : <><strong className="text-danger">{count(written.length, 'draft')} and {count(unsent.length, 'unsent message')} will be lost.</strong> Nothing already sent is affected.</>} />
+          : <><strong className="text-danger">{count(written.length, 'draft')}, {count(unsent.length, 'unsent message')} and {count(fileCount, 'waiting file')} will be lost.</strong> Nothing already sent is affected.</>} />
     </SettingsPage>
   );
 }
 
 /** What this device holds for each conversation, counted only when asked. */
-function ByConversation({ wallpapers, onChanged }: { wallpapers: Record<string, number>; onChanged: () => void }) {
+function ByConversation({ wallpapers, files, onChanged }: { wallpapers: Record<string, number>; files: Record<string, number>; onChanged: () => void }) {
   const entries = useEntries();
   const drafts = useDrafts();
   const unsent = useOutbox((s) => s.items);
@@ -171,9 +179,9 @@ function ByConversation({ wallpapers, onChanged }: { wallpapers: Record<string, 
   const rows = cached === null ? [] : entries
     .map((e) => {
       const id = e.conversation.id;
-      return { id, title: e.title, messages: cached[id] ?? 0, draft: !!drafts[id]?.trim(), unsent: unsent.filter((i) => i.conversationId === id).length, picture: wallpapers[id] };
+      return { id, title: e.title, messages: cached[id] ?? 0, draft: !!drafts[id]?.trim(), unsent: unsent.filter((i) => i.conversationId === id).length, picture: wallpapers[id], file: files[id] };
     })
-    .filter((r) => r.messages || r.draft || r.unsent || r.picture !== undefined)
+    .filter((r) => r.messages || r.draft || r.unsent || r.picture !== undefined || r.file !== undefined)
     .sort((a, b) => b.messages - a.messages);
 
   return (
@@ -187,10 +195,11 @@ function ByConversation({ wallpapers, onChanged }: { wallpapers: Record<string, 
               <li key={r.id} className="py-2.5">
                 <p className="truncate font-medium">{r.title}</p>
                 <p className="text-[13px] text-faint">
-                  {[count(r.messages, 'cached message'), r.draft && 'a draft', r.unsent > 0 && count(r.unsent, 'unsent message'), r.picture !== undefined && `wallpaper ${formatBytes(r.picture)}`].filter(Boolean).join(', ')}
+                  {[count(r.messages, 'cached message'), r.draft && 'a draft', r.unsent > 0 && count(r.unsent, 'unsent message'), r.file !== undefined && `a waiting file ${formatBytes(r.file)}`, r.picture !== undefined && `wallpaper ${formatBytes(r.picture)}`].filter(Boolean).join(', ')}
                 </p>
                 <div className="mt-1 flex flex-wrap gap-1">
                   {r.draft && <Button variant="ghost" size="sm" aria-label={`Remove the draft for ${r.title}`} onClick={() => saveDraft(r.id, '')}>Remove draft</Button>}
+                  {r.file !== undefined && <Button variant="ghost" size="sm" aria-label={`Remove the waiting file for ${r.title}`} onClick={() => void localStore().then((s) => s.removeFile(r.id)).then(onChanged, (e) => toastError(e))}>Remove file</Button>}
                   {r.picture !== undefined && <Button variant="ghost" size="sm" aria-label={`Remove the wallpaper picture for ${r.title}`} onClick={() => void removeCustomWallpaper(r.id).then(onChanged, (e) => toastError(e))}>Remove picture</Button>}
                 </div>
               </li>

@@ -6,5 +6,6 @@ export function notificationText(n: Pick<AppNotification, 'type' | 'conversation
     case 'group_removed': return `${actor} removed you from ${n.conversationName}`;
     case 'role_changed': return `${actor} changed your role in ${n.conversationName}`;
     case 'ownership': return `You now own ${n.conversationName}`;
+    case 'request_accepted': return `${actor} accepted your request`;
   }
 }

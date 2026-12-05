@@ -13,6 +13,10 @@ export default function manifest(): MetadataRoute.Manifest {
     display: 'standalone',
     background_color: '#e9edf5',
     theme_color: '#1b3f86',
+    shortcuts: [
+      { name: 'New conversation', url: '/chats/new', icons: [{ src: '/icons/icon-192.png', sizes: '192x192' }] },
+      { name: 'Contacts', url: '/contacts', icons: [{ src: '/icons/icon-192.png', sizes: '192x192' }] },
+    ],
     icons: [
       { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml' },
       { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AUDIO_MIME_TYPES, FILE_TYPES, IMAGE_MIME_TYPES, LIMITS, VIDEO_MIME_TYPES } from '../constants';
+import { REPORT_REASONS, type ReportReason } from '../reports';
 
 export const RESERVED_USERNAMES = new Set([
   'admin', 'administrator', 'chatwhisper', 'support', 'help', 'system', 'root',
@@ -100,6 +101,23 @@ export const pinMessageSchema = z.object({
 });
 
 export const blockSchema = z.object({ userId: idSchema, blocked: z.boolean() });
+
+const reportFields = {
+  userId: idSchema,
+  reason: z.enum(Object.keys(REPORT_REASONS) as [ReportReason, ...ReportReason[]], 'Choose a reason.'),
+  details: z.string().trim().max(LIMITS.reportDetails).default(''),
+};
+export const reportSchema = z.discriminatedUnion('targetType', [
+  z.object({ targetType: z.literal('user'), ...reportFields }),
+  z.object({ targetType: z.literal('message'), conversationId: conversationIdSchema, messageId: idSchema, ...reportFields }),
+]);
+
+export const requestSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('send'), userId: idSchema, note: z.string().trim().max(LIMITS.requestNote).default('') }),
+  z.object({ action: z.literal('accept'), userId: idSchema }),
+  z.object({ action: z.literal('decline'), userId: idSchema }),
+  z.object({ action: z.literal('cancel'), userId: idSchema }),
+]);
 
 export const mediaSignSchema = z
   .object({

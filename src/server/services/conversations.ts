@@ -3,7 +3,10 @@ import { directConversationId, SAVED_NAME, savedConversationId } from '@/lib/con
 import { ApiError, forbidden, notFound } from '../errors';
 import { adminDb, adminRtdb } from '../firebase-admin';
 import { drainMirrorRepairs, sameMembers, syncMembership } from '../mirror';
-import { blockRef, conversationRef, newConversation, newMember, newReadState, profileRef, readStateRef } from './shared';
+import {
+  blockRef, contactRef, conversationRef, newConversation, newMember, newReadState, profileRef, readStateRef,
+  requiresRequest, userRef,
+} from './shared';
 
 /** The deterministic ID makes a second conversation between two people impossible. */
 export async function openDirectConversation(uid: string, peerId: string) {
@@ -13,13 +16,18 @@ export async function openDirectConversation(uid: string, peerId: string) {
   const members = [uid, peerId].sort();
 
   await adminDb().runTransaction(async (tx) => {
-    const [existing, me, peer, iBlocked, theyBlocked] = await tx.getAll(
+    const [existing, me, peer, iBlocked, theyBlocked, peerAccount, peerContact] = await tx.getAll(
       ref, profileRef(uid), profileRef(peerId), blockRef(uid, peerId), blockRef(peerId, uid),
+      userRef(peerId), contactRef(peerId, uid),
     );
     if (existing!.exists) return;
     if (!me!.exists || !peer!.exists) throw notFound('That person is not available.');
     // Deliberately does not reveal who blocked whom.
     if (iBlocked!.exists || theyBlocked!.exists) throw forbidden("You can't start a conversation with this person.");
+    // Existing conversations returned above are never affected by this setting.
+    if (requiresRequest(peerAccount!.data(), peerContact!.exists)) {
+      throw new ApiError(403, 'This person only starts new chats with their contacts. Send them a request first.', 'request_required');
+    }
     tx.create(ref, newConversation({ type: 'direct', memberIds: members, createdBy: uid }));
     for (const id of members) {
       tx.create(ref.collection('members').doc(id), newMember(id, 'member'));

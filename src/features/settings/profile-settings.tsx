@@ -10,6 +10,7 @@ import { useSession } from '@/features/auth/session';
 import { AvatarUpload } from '@/features/media/avatar-upload';
 import { loadRestrictedBio, useBio } from '@/features/profile/bio';
 import { loadProfile } from '@/features/profile/profiles';
+import { ProfileShare } from '@/features/sharing/profile-share';
 import { bioSchema, displayNameSchema, usernameSchema } from '@/lib/validation/schemas';
 import { api } from '@/services/api';
 import { toast, toastError } from '@/stores/toast';
@@ -35,6 +36,7 @@ export function ProfileSettings() {
         </div>
       </Group>
       <ProfileForm profile={profile} bio={bio} save={save} />
+      <ProfileShare profile={profile} className="w-full" />
     </SettingsPage>
   );
 }

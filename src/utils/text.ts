@@ -4,6 +4,16 @@ export function truncate(text: string, max: number): string {
   return chars.length <= max ? text : `${chars.slice(0, max - 1).join('')}…`;
 }
 
+/**
+ * The longest start of the text that fits in `max` UTF-16 units without splitting a
+ * character. Nothing is added or rewritten, so the database rules can check the result.
+ */
+export function clipStart(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const last = text.charCodeAt(max - 1);
+  return text.slice(0, last >= 0xd800 && last <= 0xdbff ? max - 1 : max);
+}
+
 export const codePointLength = (text: string): number => Array.from(text).length;
 
 export interface Segment {

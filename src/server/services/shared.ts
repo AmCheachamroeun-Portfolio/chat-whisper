@@ -5,6 +5,17 @@ import { adminDb } from '../firebase-admin';
 
 export const conversationRef = (cid: string) => adminDb().collection('conversations').doc(cid);
 export const profileRef = (uid: string) => adminDb().collection('publicProfiles').doc(uid);
+/** The private account record, which holds the privacy preferences. */
+export const userRef = (uid: string) => adminDb().collection('users').doc(uid);
+export const contactRef = (owner: string, contact: string) =>
+  adminDb().collection('users').doc(owner).collection('contacts').doc(contact);
+
+/**
+ * Whether `target` has asked to be reached only by their contacts and `actor`
+ * is not one. Pass the two snapshots read in the caller's transaction.
+ */
+export const requiresRequest = (account: DocumentData | undefined, actorIsContact: boolean) =>
+  account?.preferences?.whoCanMessage === 'contacts' && !actorIsContact;
 export const blockRef = (blocker: string, blocked: string) =>
   adminDb().collection('users').doc(blocker).collection('blockedUsers').doc(blocked);
 

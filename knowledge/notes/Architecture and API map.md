@@ -13,10 +13,11 @@ One Next.js app. The browser reads and does everyday writes directly against Fir
 - Keyboard shortcuts: [[features · shortcuts · shortcut-layer.tsx|shortcut-layer]]
 - [[Search and storage]] and [[Installable app and push]]
 - [[Guest demo]]: the interface with local fictional data
+- [[Requests reporting and sharing]]
 
 ## What every API request goes through
 
-[[services · api.ts|api()]] adds the Firebase ID token. [[server · http.ts|route()]] verifies the token (and, by default, a verified email), validates the body, applies the [[server · rate-limit.ts|rate limit]], then calls the handler. Admin SDK access is in [[server · firebase-admin.ts|firebase-admin.ts]].
+[[services · api.ts|api()]] adds the Firebase ID token (and an App Check token when configured). [[server · http.ts|route()]] checks App Check only if enforcement is on, verifies the token (and, by default, a verified email), validates the body, applies the [[server · rate-limit.ts|rate limit]], then calls the handler. Admin SDK access is in [[server · firebase-admin.ts|firebase-admin.ts]].
 
 ## Who calls which route
 
@@ -42,6 +43,9 @@ One Next.js app. The browser reads and does everyday writes directly against Fir
 | [[features · groups · invite-screen.tsx\|invite-screen]] | `POST /api/invites/preview`, `/join` | [[app · api · invites · join · route.ts\|route]] | [[server · services · invites.ts\|invites]] |
 | [[features · notifications · push.ts\|push]] | `POST/DELETE /api/push/devices`, `POST /api/push/notify` | [[app · api · push · notify · route.ts\|route]] | [[server · services · push.ts\|push]] |
 | [[features · settings · account-settings.tsx\|account-settings]] | `DELETE /api/account/sessions` | [[app · api · account · sessions · route.ts\|route]] | [[server · services · account.ts\|account]] |
+| [[features · requests · store.ts\|requests store]] | `POST /api/requests` | [[app · api · requests · route.ts\|route]] | [[server · services · requests.ts\|requests]] |
+| [[features · reports · report-dialog.tsx\|report-dialog]] | `POST /api/reports` | [[app · api · reports · route.ts\|route]] | [[server · services · reports.ts\|reports]] |
+| [[features · auth · receipts.ts\|receipts]], [[features · auth · tidy.ts\|tidy]] | `POST /api/account/receipts`, `/tidy` | [[app · api · account · tidy · route.ts\|route]] | [[server · services · maintenance.ts\|maintenance]] |
 | [[features · presence · presence.ts\|presence]] | `POST /api/presence/sync` | [[app · api · presence · sync · route.ts\|route]] | [[server · services · conversations.ts\|conversations]] |
 
 ## State

@@ -11,6 +11,8 @@ export const RATE_LIMITS = {
   group: [60, 600],
   messageAction: [60, 60],
   block: [30, 600],
+  request: [30, 600],
+  report: [10, 3600],
   mediaSign: [40, 600],
   mediaRead: [600, 600],
   account: [5, 3600],

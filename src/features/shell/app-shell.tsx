@@ -7,6 +7,8 @@ import { useEffect, useMemo, type ReactNode } from 'react';
 import { Avatar } from '@/components/ui/avatar';
 import { LogoMark } from '@/components/shared/logo';
 import { useSession, useUid } from '@/features/auth/session';
+import { applyReceiptChoice } from '@/features/auth/receipts';
+import { tidyAccount } from '@/features/auth/tidy';
 import { hydrateDrafts, receiveDraft, resetDrafts } from '@/features/chat/drafts';
 import { resetWallpapers } from '@/features/conversations/chat-wallpaper';
 import { flush, startOutbox, stopOutbox } from '@/features/chat/outbox';
@@ -16,9 +18,12 @@ import { forgetRestrictedBios } from '@/features/profile/bio';
 import { MediaProvider, type MediaSource } from '@/features/media/media-context';
 import { forgetMediaUrl, getMediaUrl, getThumbnailUrl } from '@/features/media/media-url';
 import { useNotifications, useNotificationSync } from '@/features/notifications/hooks';
-import { refreshPush } from '@/features/notifications/push';
+import { flushAnnouncements, refreshPush } from '@/features/notifications/push';
 import { useAlerts } from '@/features/notifications/watcher';
-import { startPresence, useConnected } from '@/features/presence/presence';
+import { publishTypingChoice, startPresence, useConnected } from '@/features/presence/presence';
+import { ReportDialog } from '@/features/reports/report-dialog';
+import { RequestDialog } from '@/features/requests/request-dialog';
+import { useRequests, useRequestSync } from '@/features/requests/store';
 import { startAppearanceSync, useAppearanceSync } from '@/features/settings/appearance-sync';
 import { ShortcutLayer } from '@/features/shortcuts/shortcut-layer';
 import { useViewportHeight } from '@/hooks/use-viewport-height';
@@ -36,26 +41,36 @@ function useAppServices(uid: string) {
   const ready = useSession((s) => s.preferencesLoaded);
   const showOnline = useSession((s) => s.preferences.showOnline);
   const showLastSeen = useSession((s) => s.preferences.showLastSeen);
+  const showTyping = useSession((s) => s.preferences.showTyping);
+  const shareReads = useSession((s) => s.preferences.readReceipts);
 
   useWorkspaceSync(uid);
   useNotificationSync(uid);
+  useRequestSync(uid);
   useViewportHeight();
 
   useEffect(() => {
     void startOutbox(uid, isCaughtUp, receiveDraft);
     void hydrateDrafts();
-    const online = () => void flush();
+    const online = () => { void flush(); flushAnnouncements(); };
     window.addEventListener('online', online);
+    flushAnnouncements();
     // Queued messages stay on the device; only sign-out deletes them.
     return () => { window.removeEventListener('online', online); void stopOutbox(false); resetDrafts(); resetWallpapers(); forgetRestrictedBios(); };
   }, [uid]);
 
   useEffect(() => { void refreshPush(uid).catch(() => {}); }, [uid]);
 
+  useEffect(() => { void tidyAccount(uid); }, [uid]);
+
   const syncAppearance = useAppearanceSync((s) => s.owner === uid);
   useEffect(() => (syncAppearance ? startAppearanceSync(uid) : undefined), [uid, syncAppearance]);
 
   useEffect(() => (ready ? startPresence(uid, showOnline, showLastSeen) : undefined), [uid, ready, showOnline, showLastSeen]);
+
+  useEffect(() => { if (ready) publishTypingChoice(uid, showTyping); }, [uid, ready, showTyping]);
+
+  useEffect(() => { if (ready) void applyReceiptChoice(uid, shareReads); }, [uid, ready, shareReads]);
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -82,7 +97,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const unreadNotes = useNotifications((s) => s.items.filter((n) => !n.read).length);
   const autoLoadImages = useSession((s) => s.preferences.autoLoadImages);
   const media = useMemo<MediaSource>(() => ({ url: getMediaUrl, thumbnail: getThumbnailUrl, forget: forgetMediaUrl, autoLoadImages }), [autoLoadImages]);
-  const badges: Record<string, number> = { '/chats': unreadChats, '/notifications': unreadNotes };
+  const requests = useRequests((s) => s.incoming.length);
+  const badges: Record<string, number> = { '/chats': unreadChats, '/contacts': requests, '/notifications': unreadNotes };
   // On phones the tab bar belongs to top-level screens; detail screens are full height.
   const topLevel = NAV.some((n) => n.href === pathname);
 
@@ -91,7 +107,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     const count = badges[href] ?? 0;
     return (
       <Link key={href} href={href} aria-current={active ? 'page' : undefined} data-tip={mobile ? undefined : label}
-        aria-label={count ? `${label}, ${count} unread` : label}
+        aria-label={count ? `${label}, ${count} ${href === '/contacts' ? 'requests' : 'unread'}` : label}
         className={cn(
           'flex items-center justify-center transition-[background-color,color,transform] active:scale-95',
           mobile ? 'relative h-13 flex-1 flex-col gap-0.5 rounded-[20px] text-[11px] font-medium' : 'tip size-11 rounded-[15px]',
@@ -134,6 +150,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         )}
       </div>
       <ShortcutLayer />
+      <RequestDialog />
+      <ReportDialog />
     </MediaProvider>
   );
 }

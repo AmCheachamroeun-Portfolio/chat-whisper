@@ -8,7 +8,7 @@ One-to-one and group conversations. Background: [[docs · ARCHITECTURE]], [[docs
 2. The item is saved on the device ([[lib · indexeddb · db.ts|db.ts]]) and shown as sending.
 3. `flush` sends one at a time, 350 ms apart, under a browser lock so tabs do not double-send.
 4. `commitMessage` in [[features · chat · repository.ts|repository]] writes one batch: message, conversation summary, the sender's send time and (when known) their own read position. A read receipt is shared afterwards if read receipts are on.
-5. `firestore.rules` checks the batch as a whole. A failed send stays in the outbox with retry and discard.
+5. `firestore.rules` checks the batch as a whole, including that the preview and any reply quotation match the real message (`storedPreview` in [[features · chat · model.ts|model]]). A failed send stays in the outbox with retry and discard.
 
 ## Receiving and read state
 
@@ -27,6 +27,8 @@ One-to-one and group conversations. Background: [[docs · ARCHITECTURE]], [[docs
 | Forward | Server: same service, so both memberships are checked |
 | Pin, unpin | Server: `setPinned` in the same service; messages stay in place and only IDs are stored |
 | Delete for me | Direct write: the ID joins `hidden` in your conversation settings (at most 500) |
+
+Older pages read once still receive edits and deletions through two bounded listeners. Jumping far back opens [[features · chat · context-dialog.tsx|context-dialog]].
 
 Selecting several: [[features · chat · use-selection.ts|use-selection]], [[features · chat · selection-bar.tsx|selection-bar]]. Finding an older message: [[features · chat · use-seek.ts|use-seek]] and [[features · chat · jump-request.ts|jump-request]].
 

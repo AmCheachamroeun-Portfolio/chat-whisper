@@ -22,7 +22,7 @@ export function InviteScreen() {
   const [joining, setJoining] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
-  // Hold the code for this tab, then take it out of the address bar.
+  // Hold the code while signing in, then take it out of the address bar.
   useEffect(() => {
     if (!code) return;
     keepInvite(code);
@@ -62,7 +62,7 @@ export function InviteScreen() {
     return (
       <div className="text-center">
         {title('You’re invited to a group')}
-        <p className="mt-2 text-muted">You need an account before you can see it. Keep using this tab, or open the link again afterwards.</p>
+        <p className="mt-2 text-muted">You need an account before you can see it. We’ll bring you back here on this device for the next two hours.</p>
         <Link href={step.href} className={buttonClass('primary', 'md') + ' mt-6 w-full'}>{step.label}</Link>
         {status === 'signed-out' && <Link href="/sign-up" className={buttonClass('ghost', 'md') + ' mt-2 w-full'}>Create an account</Link>}
       </div>

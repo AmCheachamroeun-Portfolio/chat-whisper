@@ -3,7 +3,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { LIMITS } from '@/lib/constants';
 
-const FORMATS = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus', 'audio/webm'];
+/*
+ * AAC in MP4 comes first because every current browser, Safari included, plays it.
+ * It is named with its codec: a bare "audio/mp4" can give Opus inside MP4 in some
+ * browsers, so that stays a fallback for those that record nothing else.
+ */
+const FORMATS = ['audio/mp4;codecs=mp4a.40.2', 'audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4', 'audio/webm'];
 
 export interface Recording { blob: Blob; url: string; duration: number; name: string }
 

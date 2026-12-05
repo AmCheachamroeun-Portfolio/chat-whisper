@@ -1,4 +1,4 @@
-import { auth } from '@/lib/firebase/client';
+import { appCheckHeaders, auth } from '@/lib/firebase/client';
 
 /** An error whose message is safe and meaningful to show to the user. */
 export class ClientError extends Error {
@@ -10,7 +10,7 @@ export class ClientError extends Error {
 
 export async function api<T = { ok: true }>(
   path: string,
-  options: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown; signal?: AbortSignal } = {},
+  options: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown; signal?: AbortSignal; keepalive?: boolean } = {},
 ): Promise<T> {
   const user = auth().currentUser;
   if (!user) throw new ClientError('Sign in to continue.', 'unauthenticated');
@@ -20,11 +20,14 @@ export async function api<T = { ok: true }>(
       method: options.method ?? (options.body ? 'POST' : 'GET'),
       headers: {
         Authorization: `Bearer ${await user.getIdToken()}`,
+        ...(await appCheckHeaders()),
         ...(options.body ? { 'Content-Type': 'application/json' } : {}),
       },
       body: options.body ? JSON.stringify(options.body) : undefined,
       cache: 'no-store',
       signal: options.signal,
+      // Lets a small request finish even if the page is closed straight after it starts.
+      keepalive: options.keepalive,
     });
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error;

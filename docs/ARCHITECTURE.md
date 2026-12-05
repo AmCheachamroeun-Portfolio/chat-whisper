@@ -13,6 +13,7 @@ One Next.js application. Reading and everyday writing go directly from the brows
 | Presence and typing | Sign uploads, confirm uploads, issue file links |
 | | Pin and unpin messages, open Saved Messages |
 | | Delete account, repair presence access |
+| | Contact requests, reports, one-time privacy clean-ups |
 | | Invite links, group permissions |
 | | Register a device for push, send notifications |
 | | Sign out everywhere |
@@ -43,8 +44,8 @@ Messages are sent one at a time, 350 ms apart (the rules reject bursts under 300
 ## Receiving
 
 - The list uses live **listeners** (subscriptions that push changes) for conversations, your per-conversation settings, your read positions and notifications.
-- Only the open chat listens to messages and members. The message window starts at the latest 30 and grows with new arrivals, up to 120. Older pages load on demand; up to four stay live and further pages are read once.
-- Pinned (up to 20) and directly opened conversations outside the loaded list get their own listener, so they do not disappear.
+- Only the open chat listens to messages and members. The message window starts at the latest 30 and grows with new arrivals, up to 120. Older pages load on demand; up to four stay live and further pages are read once, with two bounded listeners carrying later edits and deletions to them. Jumping to a very old message reads it with a few neighbours instead of the whole history between.
+- Pinned (up to 50, the most that can be pinned) and directly opened conversations outside the loaded list get their own listener, so they do not disappear.
 - Local pending, cached and server copies merge by message ID.
 
 ## Read state
@@ -52,6 +53,14 @@ Messages are sent one at a time, 350 ms apart (the rules reject bursts under 300
 Each conversation counts its messages; each person stores how many they have read, in a record only they can read (`users/{uid}/readStates`). Unread is the difference. This avoids a write per message per reader. Reading is recorded 700 ms after the newest message is visible.
 
 Read receipts are separate: when read receipts are on, opening or sending in a conversation also writes a small "last read" time that the other members can see. The security rule checks the person's `readReceipts` setting, so turning it off stops the writes whatever the browser does, and without sharing you also do not see others' ("sent" only). Positions saved in the older, shared place are moved across the first time each conversation is opened.
+
+## Contact requests
+
+Written only by the server. A request is also the way to reach someone who accepts chats from contacts only: its note becomes the first message on acceptance. One listener (requests naming you, at most 100) feeds the badge and every screen.
+
+## Reports
+
+The server copies only the reported message or public profile into a collection no browser can read. Review is a command-line script (`scripts/reports.mjs`); there is no admin screen.
 
 ## Saved Messages and pins
 
@@ -68,7 +77,7 @@ Firestore is the authority on who belongs to a conversation. After a change, the
 ## Offline storage
 
 - Firestore's own cache (40 MB, shared across tabs) holds synced data.
-- Dexie holds drafts (30 days, at most 50), unsent messages (30 days) and any wallpaper pictures you chose, in a database per account.
+- Dexie holds drafts (30 days, at most 50), unsent messages (30 days), a picked but unsent file per conversation (7 days, 5 files, 60 MB) and any wallpaper pictures you chose, in a database per account.
 - Tabs of the same account tell each other when drafts or the unsent queue change (`BroadcastChannel`).
 - Without IndexedDB, both fall back to memory for the session.
 - Signing out deletes them. Before reading anything, a different account clears what the previous one left.
@@ -84,7 +93,7 @@ Search runs in the browser. It covers messages already loaded or cached, and on 
 
 ## Push notifications
 
-Optional. Each browser that switches it on registers its Firebase Installation ID with the server. After a message is stored, the sender's browser asks `POST /api/push/notify`; the server reads the stored message back, checks the sender wrote it within the last five minutes, applies each recipient's membership, block, mute and privacy choices, announces each message once, and sends data-only messages that the service worker displays. If the sender's app closes before that request, no push is sent: there is no server-side trigger, which would need Cloud Functions on a paid plan.
+Optional. Each browser that switches it on registers its Firebase Installation ID with the server. After a message is stored, the sender's browser asks `POST /api/push/notify` (retried for about 4½ minutes if that fails, from a small queue in `localStorage`); the server reads the stored message back, checks the sender wrote it within the last five minutes, applies each recipient's membership, block, mute and privacy choices, announces each message once, and sends data-only messages that the service worker displays. If the sender's app closes before a request gets through, no push is sent: there is no server-side trigger, which would need Cloud Functions on a paid plan. Forwarded messages are announced by the server itself.
 
 ## State
 

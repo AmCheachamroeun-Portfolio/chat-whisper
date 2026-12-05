@@ -2,7 +2,7 @@
 import { LIMITS } from '@/lib/constants';
 import type { Conversation, ConversationState, Message, MessageType, Receipt } from '@/types/models';
 import { isSameDay } from '@/utils/format';
-import { truncate } from '@/utils/text';
+import { clipStart, truncate } from '@/utils/text';
 
 export const compareMessages = (a: Message, b: Message): number =>
   a.createdAt - b.createdAt || a.id.localeCompare(b.id);
@@ -32,6 +32,12 @@ export function mergeMessages(...sources: Message[][]): Message[] {
 export function applyUpdates(held: Message[], incoming: Message[]): Message[] {
   const delivered = new Set(held.filter((m) => !m.pending).map((m) => m.id));
   return mergeMessages(held, incoming.map((m) => (m.pending && delivered.has(m.id) ? { ...m, pending: false } : m)));
+}
+
+/** Changes to messages already on screen. Anything else would leave a gap in the history. */
+export function onlyHeld(held: Message[], incoming: Message[]): Message[] {
+  const ids = new Set(held.map((m) => m.id));
+  return incoming.filter((m) => ids.has(m.id));
 }
 
 /**
@@ -142,6 +148,17 @@ const TYPE_LABEL: Record<Exclude<MessageType, 'text' | 'system'>, string> = {
   voice: 'Voice message',
 };
 
+/**
+ * The copy of a message kept in a conversation summary or a reply quote. It is the
+ * unaltered start of the message (or of the file's name), because firestore.rules
+ * compares it with the real message: change both together.
+ */
+export function storedPreview(type: MessageType, text: string, attachmentName?: string): string {
+  if (text || type === 'text' || type === 'system') return clipStart(text, LIMITS.previewLength);
+  return type === 'file' && attachmentName ? clipStart(attachmentName, LIMITS.previewLength) : TYPE_LABEL[type];
+}
+
+/** One line of a message for display. Never store this: use storedPreview. */
 export function previewText(type: MessageType, text: string, attachmentName?: string): string {
   if (type === 'text' || type === 'system') return truncate(text.replace(/\s+/g, ' ').trim(), LIMITS.previewLength);
   if (text.trim()) return truncate(text.replace(/\s+/g, ' ').trim(), LIMITS.previewLength);

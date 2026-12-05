@@ -6,7 +6,7 @@ Types: `src/types/models.ts`. Rules: `firestore.rules`, `database.rules.json`. "
 
 | Path | Fields | Read | Write |
 | --- | --- | --- | --- |
-| `users/{uid}` | email, preferences (showOnline, showLastSeen, readReceipts, alerts, appearance), createdAt | Self | Self may change only `preferences`; server creates |
+| `users/{uid}` | email, preferences (showOnline, showLastSeen, showTyping, readReceipts, whoCanMessage `everyone` or `contacts`, allowRequests, alerts, appearance), createdAt | Self | Self may change only `preferences`; server creates |
 | `users/{uid}/conversationStates/{cid}` | pinned, muted, mutedUntil, archived, markedUnread, clearedAt, hidden (up to 500 message IDs deleted "for me"), wallpaper, hidePreview | Self | Self |
 | `users/{uid}/settings/appearance` | theme, wallpaper, textSize, transparency, motion, density, updatedAt | Self | Self (only when device syncing is on) |
 | `users/{uid}/readStates/{cid}` | readCount, lastReadAt | Self only | Self, only for conversations they belong to, never beyond the message count |
@@ -18,20 +18,23 @@ Types: `src/types/models.ts`. Rules: `firestore.rules`, `database.rules.json`. "
 | `usernames/{name}` | uid | Server | Server |
 | `conversations/{cid}` | type (`direct`, `group` or `saved`), memberIds, participants, createdBy, name, description, avatarUrl, avatarMediaId, locked, permissions (send, edit, add, pin: `all` or `admins`), pins, messageCount, lastMessage, lastActivityAt, createdAt | Members | Server; members update the summary together with a message. `pins` is server-only |
 | `conversations/{cid}/members/{uid}` | uid, role, joinedAt, lastSentAt | Conversation members | Server; self updates only the send time. Old `readCount` and `lastReadAt` fields may be removed by their owner but not written |
-| `conversations/{cid}/receipts/{uid}` | lastReadAt | Conversation members | Only that member, and only while their `readReceipts` preference is not false (the rule checks it) |
-| `conversations/{cid}/messages/{mid}` | senderId, type, text, createdAt, editedAt, deletedAt, replyTo, forwarded, attachment, reactions, system | Members | Create, edit and react by rules; delete, forward and system messages by server |
+| `conversations/{cid}/receipts/{uid}` | lastReadAt | That member; other members only while their own `readReceipts` is not false | Only that member, and only while their `readReceipts` preference is not false (the rule checks it) |
+| `conversations/{cid}/messages/{mid}` | senderId, type, text, createdAt, editedAt, deletedAt, replyTo, forwarded, attachment, reactions, system | Members | Create, edit and react by rules (a reply's quotation must match the quoted message); delete, forward and system messages by server |
 | `conversations/{cid}/invites/{hash}` | createdBy, createdAt, expiresAt, maxUses, uses, revoked. The ID is a hash of the link's secret | Server | Server |
 | `conversations/{cid}/removed/{uid}` | removedBy, removedAt: stops a removed person returning by link | Server | Server |
+| `contactRequests/{from_to}` | from, to, participants, note (up to 200), createdAt | The two people named | Server |
+| `requestCooldowns/{from_to}` | participants, until: a declined sender waits 30 days | Server | Server |
+| `reports/{hash}` | reporterId, targetType, targetUserId, targetUsername, reason, details, a copy of the reported message or public profile, status, createdAt, resolution, resolvedAt | Server (owner script) | Server |
 | `pushDevices/{uid}` | devices (up to 5): installation ID and time | Server | Server |
 | `pushTokens/{hash}` | uid: which account a browser belongs to | Server | Server |
 | `pushSent/{cid_mid}` | expiresAt: a message is announced once | Server | Server |
-| `media/{id}` | ownerId, purpose, kind, conversationId, publicId, resourceType, deliveryType, name, mime, bytes, format, width, height, url, status, createdAt | Server | Server |
+| `media/{id}` | ownerId, purpose, kind, conversationId, publicId, resourceType, deliveryType, name, mime, bytes, format, width, height, url, status (`pending`, `ready`, or `retiring` while the owner's clean-up script checks it), createdAt | Server | Server |
 | `rateLimits/{uid_action}` | windowStart, count, expiresAt | Server | Server |
 | `mirrorRepairs/{cid}` | uids, requestedAt | Server | Server (written only when a mirror update fails) |
 
-Notification types: `group_added`, `group_removed`, `role_changed`, `ownership`. Message types: `text`, `image`, `video`, `file`, `voice`, `system`. System events now include `member_joined` (joined by invite link).
+Notification types: `group_added`, `group_removed`, `role_changed`, `ownership`, `request_accepted`. Message types: `text`, `image`, `video`, `file`, `voice`, `system`. System events now include `member_joined` (joined by invite link).
 
-All additions are optional fields or new collections, so existing data needs no migration.
+All additions are optional fields or new collections, so existing data needs no migration; missing preferences take their defaults. `conversations.lastMessage` written by a browser must match the message sent with it.
 
 ### Design choices
 
@@ -50,7 +53,13 @@ All additions are optional fields or new collections, so existing data needs no 
 | My conversations: `memberIds` contains me, newest first, 40 per page | Composite `memberIds` + `lastActivityAt` |
 | Shared photos, videos, files or voice (24), and links (text messages, 100): `type` equals, newest first | Composite `type` + `createdAt` |
 | Search older messages and export: newest first, 100 per page (export at most 2,000) | Automatic |
-| Active invite links (at most 50 read) and the group's owner | Automatic |
+| Unexpired invite links (at most 200), and the group's owner and admins | Automatic |
+| Pending contact requests naming me, at most 100: `participants` contains me | Automatic |
+| My waiting requests (at most 50): `from` equals me | Automatic |
+| Older pages that were read once: latest 50 by `editedAt`, and by `deletedAt` | Automatic |
+| My member records in every conversation (read-position clean-up): collection group `members` by `uid` | Field override in `firestore.indexes.json` |
+| My receipts to remove: my conversations, at most 500 | Composite `memberIds` + `lastActivityAt` |
+| Reports I filed (account deletion): `reporterId` equals me | Automatic |
 | My read positions: `users/{me}/readStates`, up to 500 | Automatic |
 | Receipts in the open chat: `conversations/{cid}/receipts` (one per member, at most 50) | Automatic |
 | Pinned messages in the open chat: message IDs `in` the pin list (at most 5) | Automatic |
@@ -67,8 +76,8 @@ All additions are optional fields or new collections, so existing data needs no 
 | --- | --- | --- | --- |
 | `status/{uid}/connections/{id}` | One per open tab | Self; people sharing a conversation, unless blocked or hidden | Self |
 | `status/{uid}/lastSeen` | Last disconnect time | Same, with its own visibility setting | Self |
-| `prefs/{uid}` | showOnline, showLastSeen | Self | Self |
-| `typing/{cid}/{uid}` | Time of last typing signal | Conversation members | Self, if a member |
+| `prefs/{uid}` | showOnline, showLastSeen, showTyping | Self | Self |
+| `typing/{cid}/{uid}` | Time of last typing signal | Conversation members | Self, if a member and typing is not hidden |
 | `members/{cid}/{uid}` | Membership mirror | Nobody | Server |
 | `access/{target}/{viewer}/{cid}` | Who may see whose presence | Nobody | Server |
 | `blocks/{blocker}/{blocked}` | Block mirror | Nobody | Server |
@@ -77,6 +86,6 @@ Rules can check these mirrors even though clients cannot read them.
 
 ## On the device
 
-IndexedDB database `chatwhisper-{uid}` (version 2): `drafts` (conversationId, text, updatedAt), `outbox` (id, conversationId, type, text, replyTo, attachment, createdAt, status) and `wallpapers` (own pictures). Version 1 databases upgrade by themselves. Firestore keeps its own cache separately.
+IndexedDB database `chatwhisper-{uid}` (version 3): `drafts` (conversationId, text, updatedAt), `outbox` (id, conversationId, type, text, replyTo, attachment, createdAt, status), `wallpapers` (own pictures) and `files` (a picked, unsent attachment per conversation: at most 5, 60 MB, 7 days). Older versions upgrade by themselves. Firestore keeps its own cache separately.
 
-`localStorage`: `cw:theme`, `cw:appearance`, `cw:appearance-sync`, `cw:sort`, `cw:push` (which account and installation this browser registered), `cw:cache-owner`. `sessionStorage`: `cw:invite` (an invite waiting for sign-in, this tab only). Cache Storage: `cw-static-{build}` (app files) and `cw-meta` (which account notifications may be shown to).
+`localStorage`: `cw:theme`, `cw:appearance`, `cw:appearance-sync`, `cw:sort`, `cw:push` (which account and installation this browser registered), `cw:announce` (notification requests waiting to be retried: IDs only), `cw:invite` (an invite waiting for sign-in, 2 hours), `cw:cache-owner`, and per-account markers that one-time clean-ups have run. Cache Storage: `cw-static-{build}` (app files and the offline page) and `cw-meta` (which account notifications may be shown to).

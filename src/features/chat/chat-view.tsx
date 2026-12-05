@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, buttonClass } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
 import { Spinner } from '@/components/ui/spinner';
 import { EmptyState, RowSkeletons } from '@/components/ui/states';
 import { useSession, useUid } from '@/features/auth/session';
@@ -18,6 +17,7 @@ import { canModerateMessage, canPinMessages, canSendMessages } from '@/features/
 import { displayNameOf, useProfiles } from '@/features/profile/profiles';
 import { usePresence } from '@/features/presence/presence';
 import { useTypers } from '@/features/presence/typing';
+import { openReport } from '@/features/reports/store';
 import { LIMITS } from '@/lib/constants';
 import { api } from '@/services/api';
 import { toast, toastError } from '@/stores/toast';
@@ -25,12 +25,12 @@ import type { Message } from '@/types/models';
 import { copyText } from '@/utils/clipboard';
 import { formatLastSeen } from '@/utils/format';
 import { Composer } from './composer';
+import { ContextDialog } from './context-dialog';
 import { DeleteDialog } from './delete-dialog';
 import { bottomInset, topInset } from './insets';
 import { ForwardDialog } from './forward-dialog';
 import { MessageList } from './message-list';
 import { MessageSearch } from './message-search';
-import { MessageText } from './message-bubble';
 import { PinnedBar } from './pinned-bar';
 import { firstUnreadId, isShownTo, mergeMessages } from './model';
 import { clearJump, useJumpRequest } from './jump-request';
@@ -83,8 +83,8 @@ function Thread({ entry }: { entry: Entry }) {
   const outbox = useOutbox((s) => s.items);
   const read = useWorkspace((s) => s.reads[cid]);
   const readCount = read?.readCount;
-  const receipts = useReceipts(cid);
   const showReceipts = useSession((s) => s.preferences.readReceipts);
+  const receipts = useReceipts(cid, showReceipts);
   const typers = useTypers(cid, uid);
   const presence = usePresence(peerId);
   const blocked = useBlocked();
@@ -97,7 +97,7 @@ function Thread({ entry }: { entry: Entry }) {
   const [deleteBusy, setDeleteBusy] = useState<'me' | 'everyone' | null>(null);
   const [panel, setPanel] = useState(false);
   const [searching, setSearching] = useState(false);
-  const [pinnedPreview, setPinnedPreview] = useState<Message | null>(null);
+  const [context, setContext] = useState<{ id: string; title: string } | null>(null);
   const [jumpTo, setJumpTo] = useState<{ id: string; at: number } | null>(null);
   // A search elsewhere in the app can ask to be shown a message here.
   const request = useJumpRequest((s) => (s.request?.cid === cid ? s.request : null));
@@ -160,9 +160,12 @@ function Thread({ entry }: { entry: Entry }) {
         setJumpTo({ id, at: Date.now() });
       } else toast('You removed that message from your view.');
     },
-    (reason) => {
+    (reason, target) => {
       seekingUnread.current = false;
-      toast(reason === 'missing' ? 'That message is no longer available.' : 'That is a long way back. Try again to keep looking.');
+      if (reason === 'missing') toast('That message is no longer available.');
+      // A particular message can still be shown on its own, with its neighbours.
+      else if ('id' in target) setContext({ id: target.id, title: 'Earlier message' });
+      else toast('That is a long way back. Try again to keep looking.');
     },
   );
   const seekMessage = useCallback((id: string) => {
@@ -203,7 +206,7 @@ function Thread({ entry }: { entry: Entry }) {
   // A pinned message may be further back than what is loaded; then it is shown on its own.
   const showPinned = (message: Message) => {
     if (messages.some((m) => m.id === message.id)) setJumpTo({ id: message.id, at: Date.now() });
-    else setPinnedPreview(message);
+    else setContext({ id: message.id, title: `Pinned by ${displayNameOf(profiles[conversation.pins.find((p) => p.messageId === message.id)?.pinnedBy ?? ''])}` });
   };
   const jumpFromElsewhere = (id: string) => {
     // On narrow screens the details panel covers the conversation, so it closes.
@@ -339,6 +342,7 @@ function Thread({ entry }: { entry: Entry }) {
               onReply={(m) => { setEditing(null); setReplyTo(m); }}
               onEdit={(m) => { setReplyTo(null); setEditing(m); }}
               onDelete={(m) => setDeleting([m])} onForward={(m) => setForwarding([m])}
+              onReport={(m) => openReport({ targetType: 'message', userId: m.senderId, conversationId: cid, messageId: m.id })}
               onReact={(m, emoji) => setReaction(cid, m.id, uid, emoji)}
               onRetry={(id) => void retry(id)} onDiscard={(id) => void discard(id)}
             />
@@ -382,11 +386,8 @@ function Thread({ entry }: { entry: Entry }) {
       </section>
 
       {panel && <DetailsPanel entry={entry} members={members} profiles={profiles} onClose={() => setPanel(false)} onJump={jumpFromElsewhere} />}
-      {pinnedPreview && (
-        <Dialog open onClose={() => setPinnedPreview(null)} title={`Pinned by ${displayNameOf(profiles[conversation.pins.find((p) => p.messageId === pinnedPreview.id)?.pinnedBy ?? ''])}`}>
-          <p className="mb-2 text-[12.5px] text-faint">{displayNameOf(profiles[pinnedPreview.senderId])}, {new Date(pinnedPreview.createdAt).toLocaleString()}. This message is further back in the conversation than what is loaded.</p>
-          <MessageText text={pinnedPreview.text || pinnedPreview.attachment?.name || ''} />
-        </Dialog>
+      {context && (
+        <ContextDialog cid={cid} id={context.id} title={context.title} uid={uid} profiles={profiles} isVisible={isVisible} onClose={() => setContext(null)} />
       )}
       {forwarding && <ForwardDialog sourceId={cid} messages={forwarding} onClose={() => { setForwarding(null); selection.stop(); }} />}
       {deleting && (

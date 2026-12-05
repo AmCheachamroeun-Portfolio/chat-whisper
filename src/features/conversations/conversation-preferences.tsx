@@ -12,7 +12,7 @@ import { ExportDialog } from './export-dialog';
 import { MuteDialog, UNMUTE } from './mute-dialog';
 import { Row, Section } from './panel-parts';
 import { WallpaperDialog } from './wallpaper-dialog';
-import { useWorkspace, type Entry } from './workspace';
+import { pinRefusal, useWorkspace, type Entry } from './workspace';
 
 const until = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -33,7 +33,11 @@ export function ConversationPreferences({ entry }: { entry: Entry }) {
   return (
     <>
       <Section title="This conversation">
-        <Row icon={state.pinned ? PinOff : Pin} label={state.pinned ? 'Unpin' : 'Pin to top'} onClick={() => void preference({ pinned: !state.pinned })} />
+        <Row icon={state.pinned ? PinOff : Pin} label={state.pinned ? 'Unpin' : 'Pin to top'} onClick={() => {
+          const refusal = state.pinned ? null : pinRefusal();
+          if (refusal) toast(refusal);
+          else void preference({ pinned: !state.pinned });
+        }} />
         {state.muted ? (
           <Row icon={Bell} label="Unmute notifications"
             note={mutedUntil ? `Muted until ${until(mutedUntil)}` : undefined}

@@ -32,7 +32,7 @@ export function Composer({ driver, replyTo, editing, replyName, prefill, onDone,
   onDone: () => void;
   onSent: () => void;
 }) {
-  const { loadDraft, saveDraft, typing, enterToSend } = driver;
+  const { loadDraft, saveDraft, typing, enterToSend, keptFile } = driver;
   const [draft, setDraft] = useState('');
   const [editText, setEditText] = useState('');
   const [pending, setPending] = useState<Pending | null>(null);
@@ -56,6 +56,18 @@ export function Composer({ driver, replyTo, editing, replyName, prefill, onDone,
     void loadDraft().then((saved) => { if (live) setDraft((current) => current || saved); });
     return () => { live = false; };
   }, [loadDraft]);
+
+  // Brings back a file that was picked earlier and never sent. Nothing is uploaded until Send.
+  const picked = useRef(false);
+  useEffect(() => {
+    let live = true;
+    void keptFile?.load().then((saved) => {
+      if (!live || !saved || picked.current) return;
+      const visual = saved.kind === 'image' || saved.kind === 'video';
+      setPending({ file: saved.file, name: saved.name, kind: saved.kind, preview: visual ? URL.createObjectURL(saved.file) : null });
+    });
+    return () => { live = false; };
+  }, [keptFile]);
 
   useEffect(() => () => abort.current?.abort(), []);
 
@@ -116,9 +128,11 @@ export function Composer({ driver, replyTo, editing, replyName, prefill, onDone,
     abort.current?.abort();
     setUpload(null);
     videoDuration.current = undefined;
+    picked.current = true;
     setPending({ file: prepared.blob, name: prepared.name, kind, preview: isImage || isVideo ? URL.createObjectURL(prepared.blob) : null });
+    keptFile?.keep({ file: prepared.blob, name: prepared.name, kind });
     textarea.current?.focus();
-  }, []);
+  }, [keptFile]);
 
   const finishSend = () => { typing.stop(); onSent(); onDone(); };
 
@@ -153,7 +167,7 @@ export function Composer({ driver, replyTo, editing, replyName, prefill, onDone,
       onDone();
     } else if (pending) {
       if (await uploadAndSend({ ...pending, duration: videoDuration.current }, value)) {
-        setPending(null); setDraft(''); saveDraft(''); finishSend();
+        setPending(null); keptFile?.keep(null); setDraft(''); saveDraft(''); finishSend();
       }
     } else if (value) {
       setDraft(''); saveDraft('');
@@ -237,7 +251,7 @@ export function Composer({ driver, replyTo, editing, replyName, prefill, onDone,
                 {progress}
                 {failure}
               </div>
-              <IconButton label="Remove attachment" className="!size-8 self-start" onClick={() => { abort.current?.abort(); setPending(null); setUpload(null); }}><X className="size-4" /></IconButton>
+              <IconButton label="Remove attachment" className="!size-8 self-start" onClick={() => { abort.current?.abort(); picked.current = true; setPending(null); keptFile?.keep(null); setUpload(null); }}><X className="size-4" /></IconButton>
             </div>
           )}
 

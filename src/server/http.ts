@@ -1,9 +1,11 @@
 import 'server-only';
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { z } from 'zod';
+import { verifyApp } from './app-check';
 import { ConfigurationError } from './env';
 import { ApiError } from './errors';
 import { adminAuth } from './firebase-admin';
+import { drainMirrorRepairsOccasionally } from './mirror';
 import { enforceRateLimit, type RateLimitName } from './rate-limit';
 
 export interface Caller {
@@ -57,6 +59,15 @@ function errorResponse(error: unknown, path: string) {
   return NextResponse.json({ error: 'Something went wrong. Try again.', code: 'internal' }, { status: 500 });
 }
 
+/** Small housekeeping that runs once the response has been sent. */
+function afterResponse() {
+  try {
+    after(() => drainMirrorRepairsOccasionally());
+  } catch {
+    // Outside a request, as in tests, there is no "afterwards".
+  }
+}
+
 type Context<P> = { params: Promise<P> };
 
 /** Wraps a route handler with authentication, rate limiting, validation and safe errors. */
@@ -72,6 +83,7 @@ export function route<S extends z.ZodType | undefined = undefined, P = Record<st
   return async (request: Request, context: Context<P>) => {
     const path = new URL(request.url).pathname;
     try {
+      await verifyApp(request);
       const caller = await authenticate(request, {
         verified: options.verified ?? true,
         checkRevoked: options.checkRevoked ?? false,
@@ -99,6 +111,7 @@ export function route<S extends z.ZodType | undefined = undefined, P = Record<st
         params: await context.params,
         request,
       });
+      afterResponse();
       // A handler may return a finished response, such as an image.
       if (result instanceof Response) return result;
       return NextResponse.json(result ?? { ok: true });

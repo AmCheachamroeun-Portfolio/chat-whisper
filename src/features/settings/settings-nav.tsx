@@ -8,6 +8,7 @@ import { ConfirmDialog } from '@/components/ui/dialog';
 import { PageHeader } from '@/components/ui/states';
 import { logOut } from '@/features/auth/sign-out';
 import { useOutbox } from '@/features/chat/outbox';
+import { LegalLinks } from '@/features/marketing/legal-links';
 import { cn } from '@/utils/cn';
 
 export const SETTINGS: Array<{ href: string; label: string; icon: LucideIcon }> = [
@@ -49,6 +50,7 @@ export function SettingsShell({ children }: { children: ReactNode }) {
             className="mt-3 flex h-12 w-full items-center gap-3 rounded-[13px] px-2.5 text-left text-danger hover:bg-danger-soft md:h-11">
             <span className="flex size-7.5 items-center justify-center"><LogOut className="size-[17px]" strokeWidth={1.75} aria-hidden="true" /></span>Sign out
           </button>
+          <LegalLinks className="mt-4 px-2.5 pb-2 text-[12.5px] text-faint" />
         </nav>
       </div>
       <div className={cn('panel min-w-0 flex-1 flex-col', index ? 'hidden md:flex' : 'flex')}>

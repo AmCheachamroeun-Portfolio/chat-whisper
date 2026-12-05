@@ -1,4 +1,5 @@
 import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
+import { getToken, initializeAppCheck, ReCaptchaEnterpriseProvider, type AppCheck } from 'firebase/app-check';
 import { connectAuthEmulator, getAuth, type Auth } from 'firebase/auth';
 import { connectDatabaseEmulator, getDatabase, type Database } from 'firebase/database';
 import {
@@ -11,7 +12,7 @@ import {
   terminate,
   type Firestore,
 } from 'firebase/firestore';
-import { firebaseConfig, isFirebaseConfigured, useEmulators } from '../env/client';
+import { appCheckSiteKey, firebaseConfig, isFirebaseConfigured, useEmulators } from '../env/client';
 
 /** Upper bound for Firestore's offline cache; least recently used documents are evicted. */
 const CACHE_BYTES = 40 * 1024 * 1024;
@@ -26,9 +27,32 @@ interface Services {
 let services: Services | null = null;
 let authInstance: Auth | null = null;
 
+let appCheck: AppCheck | null = null;
+
 function app(): FirebaseApp {
   if (!isFirebaseConfigured) throw new Error('Firebase is not configured. See docs/SETUP.md.');
-  return getApps().length ? getApp() : initializeApp(firebaseConfig);
+  const instance = getApps().length ? getApp() : initializeApp(firebaseConfig);
+  // Started before any other service, so their requests carry its token too.
+  if (!appCheck && appCheckSiteKey && typeof window !== 'undefined') {
+    try {
+      appCheck = initializeAppCheck(instance, {
+        provider: new ReCaptchaEnterpriseProvider(appCheckSiteKey),
+        isTokenAutoRefreshEnabled: true,
+      });
+    } catch { /* already started, as happens during development reloads */ }
+  }
+  return instance;
+}
+
+/** Proof for our own API that a request comes from this app. Empty while App Check is off. */
+export async function appCheckHeaders(): Promise<Record<string, string>> {
+  if (!appCheck) return {};
+  try {
+    return { 'X-Firebase-AppCheck': (await getToken(appCheck)).token };
+  } catch {
+    // The server decides whether a request without proof is acceptable.
+    return {};
+  }
 }
 
 /** The app alone, for services that don't need the database. */

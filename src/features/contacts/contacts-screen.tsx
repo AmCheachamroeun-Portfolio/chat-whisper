@@ -7,6 +7,8 @@ import { Spinner } from '@/components/ui/spinner';
 import { EmptyState, PageHeader, RowSkeletons } from '@/components/ui/states';
 import { useEntries } from '@/features/conversations/workspace';
 import { useProfiles } from '@/features/profile/profiles';
+import { RequestLists } from '@/features/requests/request-lists';
+import { useRequests } from '@/features/requests/store';
 import type { PublicProfile } from '@/types/models';
 import { useContacts, usePersonActions } from './hooks';
 import { PersonRow } from './person-row';
@@ -20,6 +22,7 @@ export function ContactsScreen() {
   const profiles = useProfiles([...(contacts ?? []), ...recentIds]);
   const search = usePeopleSearch(term);
   const actions = usePersonActions();
+  const waiting = useRequests((s) => s.incoming.length + s.outgoing.length > 0);
   const needle = term.trim().toLowerCase().replace(/^@/, '');
   const mine = (contacts ?? []).flatMap((id) => profiles[id] ?? [])
     .filter((p) => !needle || p.displayName.toLowerCase().includes(needle) || p.username.includes(needle))
@@ -56,13 +59,14 @@ export function ContactsScreen() {
       <div className="scroll-area flex-1">
         <div className="mx-auto max-w-xl px-3 py-4">
           <input type="search" data-shortcut="search" className="field !rounded-full" autoCapitalize="none" placeholder="Search names or usernames" aria-label="Search contacts and people" value={term} onChange={(e) => setTerm(e.target.value)} />
+          {!needle && <RequestLists />}
           {contacts === null ? <RowSkeletons count={4} /> : (
             <>
               {!needle && section('Recent', recent)}
               {section('Contacts', mine)}
               {search.searching && <div className="flex justify-center py-6"><Spinner label="Searching" /></div>}
               {search.active && section('People', others)}
-              {!needle && mine.length === 0 && recent.length === 0 && (
+              {!needle && !waiting && mine.length === 0 && recent.length === 0 && (
                 <EmptyState icon={Users} title="Find your people">Search by username to add contacts or start a conversation.</EmptyState>
               )}
               {needle && !search.searching && mine.length === 0 && others.length === 0 && (

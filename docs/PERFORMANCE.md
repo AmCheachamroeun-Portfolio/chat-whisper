@@ -18,10 +18,10 @@ Firestore charges per document **read** and **write**. The Firebase and Cloudina
 
 | While | Listeners |
 | --- | --- |
-| Signed in | own profile, own account, conversations, conversation settings, read positions, notifications |
-| Chat open | + latest messages, up to 4 older pages, members, read receipts (one record per member); presence and typing |
+| Signed in | own profile, own account, conversations, conversation settings, read positions, notifications, contact requests (at most 100) |
+| Chat open | + latest messages, up to 4 older pages, members, read receipts (one record per member, none if you don't share yours); presence and typing; after more than 4 older pages, 2 change listeners (at most 50 each) |
 | A conversation with pins | + one listener on at most 5 pinned messages |
-| Pinned or open conversations outside the loaded list | + one per conversation (pinned limited to 20) |
+| Pinned or open conversations outside the loaded list | + one per conversation (pinned limited to 50) |
 | Contacts or blocked screens | + that list |
 
 ## Estimated Firestore operations
@@ -87,6 +87,20 @@ Estimates from the code, not measured. All of these are on request or off by def
 | Invite links | a few reads and writes per create, preview or join |
 
 Listening is otherwise unchanged. Videos (up to 25 MB) use Cloudinary storage and download credits much faster than photos. Bundle sizes were **not re-measured** after this release; the messaging SDK is loaded only when push is used.
+
+### Added in the 5 December 2026 completion release
+
+Estimates from the code.
+
+| Action | Cost |
+| --- | --- |
+| Sending a reply or any message | the rules read the quoted message for a reply: 1 more read |
+| Contact request send or accept | about 10 reads, up to about 10 writes |
+| Jump to a very old message | up to 17 reads |
+| Report | about 5 reads, 2 writes (including rate limit) |
+| One-time read-position clean-up per account and browser | up to 500 reads, plus 2 reads and 2 writes per record moved |
+| Turning read receipts off | up to 500 conversations read, plus 1 read each to look for a receipt, 1 delete each found |
+| App Check, if configured | reCAPTCHA Enterprise assessments, billed beyond its free monthly quota |
 
 ## Reconnecting and caching
 

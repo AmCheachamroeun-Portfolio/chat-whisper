@@ -24,11 +24,15 @@ service cloud.firestore {
         && validPreferences(request.resource.data.preferences);
 
       function validPreferences(p) {
-        return p.keys().hasOnly(['showOnline', 'showLastSeen', 'readReceipts', 'inAppAlerts', 'browserNotifications',
-                                 'messagePreviews', 'autoLoadImages', 'enterToSend'])
+        return p.keys().hasOnly(['showOnline', 'showLastSeen', 'readReceipts', 'showTyping', 'whoCanMessage',
+                                 'allowRequests', 'inAppAlerts', 'browserNotifications', 'messagePreviews',
+                                 'autoLoadImages', 'enterToSend'])
           && p.get('showOnline', true) is bool
           && p.get('showLastSeen', true) is bool
           && p.get('readReceipts', true) is bool
+          && p.get('showTyping', true) is bool
+          && p.get('whoCanMessage', 'everyone') in ['everyone', 'contacts']
+          && p.get('allowRequests', true) is bool
           && p.get('inAppAlerts', true) is bool
           && p.get('browserNotifications', false) is bool
           && p.get('messagePreviews', true) is bool
@@ -130,6 +134,17 @@ service cloud.firestore {
       allow list, write: if false;
     }
 
+    // Pending contact requests. Only the two people named can see one; the server
+    // writes them after checking blocks and privacy settings.
+    match /contactRequests/{requestId} {
+      allow get, list: if signedIn() && me() in resource.data.participants;
+      allow write: if false;
+    }
+    match /requestCooldowns/{requestId} { allow read, write: if false; }
+    // Reports are filed through the server and reviewed with the owner's credentials.
+    // No signed-in account can read them, including the person who filed one.
+    match /reports/{reportId} { allow read, write: if false; }
+
     match /usernames/{username} { allow read, write: if false; }
     match /media/{mediaId} { allow read, write: if false; }
     match /rateLimits/{key} { allow read, write: if false; }
@@ -146,12 +161,28 @@ service cloud.firestore {
       allow update: if signedIn() && me() in resource.data.memberIds
         && (sendsMessage() || syncsEditedPreview());
 
+      // Conversation summaries and reply quotes copy words from a message. These check
+      // that the copy really is the start of that message (see storedPreview in the app).
+      // A shortened copy must keep at least 70 characters, so a sentence cannot be cut
+      // down to change its meaning in the first line.
+      function startOf(copy, full) {
+        return copy == full
+          || (full.size() > copy.size() && copy.size() >= 70 && full[0:copy.size()] == copy);
+      }
+      function previewOf(text, m) {
+        return text is string
+          && text.size() <= 140
+          && ((m.text != '' && startOf(text, m.text))
+              || (m.text == '' && m.type == 'file' && startOf(text, m.attachment.name))
+              || (m.text == '' && m.type == 'image' && text == 'Photo')
+              || (m.text == '' && m.type == 'video' && text == 'Video')
+              || (m.text == '' && m.type == 'voice' && text == 'Voice message'));
+      }
       function validPreview(last, msg) {
         return last.keys().hasOnly(['id', 'senderId', 'type', 'text'])
           && last.senderId == msg.senderId
           && last.type == msg.type
-          && last.text is string
-          && last.text.size() <= 140;
+          && previewOf(last.text, msg);
       }
       function sendsMessage() {
         let next = request.resource.data;
@@ -193,13 +224,18 @@ service cloud.firestore {
       // When each member last read the conversation. Written only by that member,
       // and only while they share read receipts, so the rule itself honours the setting.
       match /receipts/{memberId} {
-        allow read: if inConversation(cid);
+        // Sharing is mutual: with your own receipts off, you can't read anyone's.
+        allow read: if inConversation(cid) && (memberId == me() || sharesReceipts());
         allow create, update: if inConversation(cid)
           && memberId == me()
           && request.resource.data.keys().hasOnly(['lastReadAt'])
           && request.resource.data.lastReadAt == request.time
-          && get(/databases/$(database)/documents/users/$(me())).data.preferences.get('readReceipts', true) == true;
+          && sharesReceipts();
         allow delete: if inConversation(cid) && memberId == me();
+
+        function sharesReceipts() {
+          return get(/databases/$(database)/documents/users/$(me())).data.preferences.get('readReceipts', true) == true;
+        }
       }
 
       match /messages/{mid} {
@@ -261,10 +297,15 @@ service cloud.firestore {
         function validReply(r) {
           return r.keys().hasOnly(['id', 'senderId', 'type', 'preview'])
             && r.type in ['text', 'image', 'video', 'file', 'voice']
-            && r.preview is string && r.preview.size() <= 140
-            && get(messagePath(cid, r.id)).data.senderId == r.senderId
-            // The words of a deleted message may not be quoted again.
-            && (get(messagePath(cid, r.id)).data.deletedAt == null || r.preview == 'Message deleted');
+            && quotes(r, get(messagePath(cid, r.id)).data);
+        }
+        // A quotation must match the quoted message as it is now. The words of a
+        // deleted message may not be quoted again.
+        function quotes(r, original) {
+          return r.senderId == original.senderId
+            && r.type == original.type
+            && ((original.deletedAt != null && r.preview == 'Message deleted')
+                || (original.deletedAt == null && previewOf(r.preview, original)));
         }
         function isOwnEdit() {
           return resource.data.senderId == me()

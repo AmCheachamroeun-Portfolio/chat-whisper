@@ -5,6 +5,8 @@ import { adminAuth, adminDb, adminRtdb } from '../firebase-admin';
 import { drainMirrorRepairs, syncMembership, withRetry } from '../mirror';
 import { releaseConversationMedia, releaseMedia } from './media';
 import { removeAllDevices } from './push';
+import { deleteReportsBy } from './reports';
+import { deleteRequestsBetween, deleteRequestsOf } from './requests';
 import { blockRef, conversationRef, profileRef, writeSystemMessages } from './shared';
 
 export async function setBlocked(uid: string, otherId: string, blocked: boolean, directCid: string) {
@@ -14,6 +16,7 @@ export async function setBlocked(uid: string, otherId: string, blocked: boolean,
     if (blocked) {
       tx.set(blockRef(uid, otherId), { createdAt: FieldValue.serverTimestamp() });
       tx.delete(adminDb().collection('users').doc(uid).collection('contacts').doc(otherId));
+      deleteRequestsBetween(tx, uid, otherId);
     } else {
       tx.delete(blockRef(uid, otherId));
     }
@@ -86,6 +89,8 @@ export async function deleteAccount(uid: string) {
     }
   }
 
+  await deleteRequestsOf(uid);
+  await deleteReportsBy(uid);
   if (profile?.avatarMediaId) await releaseMedia(profile.avatarMediaId);
   await removeAllDevices(uid);
   await db.collection('profileDetails').doc(uid).delete();

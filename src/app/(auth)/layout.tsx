@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { Logo } from '@/components/shared/logo';
 import { ConfigNotice } from '@/components/shared/config-notice';
 import { AuthProvider } from '@/features/auth/auth-provider';
+import { LegalLinks } from '@/features/marketing/legal-links';
 import { isFirebaseConfigured } from '@/lib/env/client';
 
 export const metadata: Metadata = { robots: { index: false, follow: true } };
@@ -16,6 +17,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         <main className="flex w-full flex-1 flex-col items-center justify-center pb-6 md:pb-16">
           <div className="glass-strong animate-rise w-full max-w-[26.5rem] rounded-[30px] px-6 py-8 md:px-9 md:py-9">{children}</div>
         </main>
+        <footer className="flex justify-center pb-5 text-[13px] text-muted"><LegalLinks /></footer>
       </div>
     </AuthProvider>
   );

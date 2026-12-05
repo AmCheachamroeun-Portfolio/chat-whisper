@@ -4,8 +4,9 @@ import { collection, deleteDoc, doc, onSnapshot, serverTimestamp, setDoc } from 
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { useUid } from '@/features/auth/session';
+import { openRequestDialog } from '@/features/requests/store';
 import { firebase } from '@/lib/firebase/client';
-import { api } from '@/services/api';
+import { api, ClientError } from '@/services/api';
 import { toast, toastError } from '@/stores/toast';
 
 function useIdSet(name: 'contacts' | 'blockedUsers') {
@@ -34,7 +35,10 @@ export function usePersonActions() {
       try {
         const { conversationId } = await api<{ conversationId: string }>('/api/conversations/direct', { body: { peerId } });
         router.push(`/chats/${conversationId}`);
-      } catch (e) { toastError(e); }
+      } catch (e) {
+        if (e instanceof ClientError && e.code === 'request_required') openRequestDialog(peerId);
+        else toastError(e);
+      }
       finally { setOpening(null); }
     }, [router]),
     addContact: (id: string) =>

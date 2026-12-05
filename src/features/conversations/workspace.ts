@@ -32,9 +32,6 @@ interface Workspace {
   openId: string | null;
 }
 
-/** Pinned conversations outside the page get their own listener, up to this many. */
-const MAX_PINNED_LISTENERS = 20;
-
 const initial: Workspace = {
   conversations: [], states: {}, reads: {}, readsSynced: false, loaded: false, synced: false, error: false,
   pageSize: LIMITS.conversationPage, extras: {}, missing: {}, openId: null,
@@ -53,7 +50,8 @@ export function extraIds({ conversations, states, openId, synced }: Pick<Workspa
   if (!synced) return [];
   const listed = new Set(conversations.map((c) => c.id));
   const pinned = Object.keys(states).filter((id) => states[id]!.pinned && !listed.has(id)).sort()
-    .slice(0, MAX_PINNED_LISTENERS);
+    // Pinned conversations outside the page get a listener each.
+    .slice(0, LIMITS.pinnedChats);
   return [...new Set([...pinned, ...(openId && !listed.has(openId) ? [openId] : [])])];
 }
 
@@ -65,6 +63,12 @@ export const isCaughtUp = (cid: string): boolean | undefined => {
   if (!conversation || !position) return undefined;
   return position.readCount >= conversation.messageCount;
 };
+
+/** Says why a conversation can't be pinned, or null when it can. */
+export function pinRefusal(): string | null {
+  const pinned = Object.values(useWorkspace.getState().states).filter((s) => s.pinned).length;
+  return pinned < LIMITS.pinnedChats ? null : `You can pin up to ${LIMITS.pinnedChats} conversations. Unpin one first.`;
+}
 
 export const loadMoreConversations = () =>
   useWorkspace.setState((s) => ({ pageSize: s.pageSize + LIMITS.conversationPage }));

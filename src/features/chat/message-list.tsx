@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowDown, ArrowUp, Check, CheckSquare, Copy, CornerUpRight, MoreHorizontal, Pencil, Pin, PinOff, Reply, RotateCcw, SmilePlus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, CheckSquare, Copy, CornerUpRight, Flag, MoreHorizontal, Pencil, Pin, PinOff, Reply, RotateCcw, SmilePlus, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Avatar } from '@/components/ui/avatar';
 import { ContextMenu, type Anchor, type MenuItem } from '@/components/ui/menu';
@@ -48,6 +48,7 @@ export interface MessageListProps {
   onEdit: (m: Message) => void;
   onDelete: (m: Message) => void;
   onForward?: (m: Message) => void;
+  onReport?: (m: Message) => void;
   onPin?: (m: Message, pinned: boolean) => void;
   /** `emoji` null removes this person's reaction. */
   onReact: (m: Message, emoji: string | null) => Promise<unknown>;
@@ -218,6 +219,7 @@ export function MessageList(p: MessageListProps) {
         : { label: 'Pin', icon: Pin, onSelect: () => p.onPin!(m, true) }),
       sent && own && !p.conversation.locked && m.type !== 'voice' && { label: 'Edit', icon: Pencil, onSelect: () => p.onEdit(m) },
       select,
+      sent && !own && m.type !== 'system' && !!p.onReport && { label: 'Report', icon: Flag, onSelect: () => p.onReport!(m) },
       sent && (!!p.canHide || own || (group && canModerateMessage(myRole, senderRole))) && { label: 'Delete', icon: Trash2, danger: true, onSelect: () => p.onDelete(m) },
     ];
     return items.filter((i): i is MenuItem => !!i);

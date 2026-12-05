@@ -12,23 +12,31 @@ import { adminDb } from '../firebase-admin';
 import { drainMirrorRepairs, syncMembership } from '../mirror';
 import { avatarUrlFor, releaseConversationMedia, releaseMedia } from './media';
 import {
-  advanceIfCaughtUp, blockRef, conversationRef, newConversation, newMember, newReadState, notify, profileRef, readStateRef,
-  writeSystemMessages,
+  advanceIfCaughtUp, blockRef, contactRef, conversationRef, newConversation, newMember, newReadState, notify, profileRef,
+  readStateRef, requiresRequest, userRef, writeSystemMessages,
 } from './shared';
 
-/** Every invitee must exist, and neither side may have blocked the other. */
+/**
+ * Every invitee must exist, neither side may have blocked the other, and someone
+ * who only accepts new chats from contacts must have added the person inviting.
+ * An invite link stays available for them, because using it is their own choice.
+ */
 async function resolveInvitees(actor: string, ids: string[]) {
   const unique = [...new Set(ids)].filter((id) => id !== actor);
   if (!unique.length) return [];
   const snapshots = await adminDb().getAll(
-    ...unique.flatMap((id) => [profileRef(id), blockRef(actor, id), blockRef(id, actor)]),
+    ...unique.flatMap((id) => [profileRef(id), blockRef(actor, id), blockRef(id, actor), userRef(id), contactRef(id, actor)]),
   );
   return unique.map((id, i) => {
-    const [profile, mine, theirs] = snapshots.slice(i * 3, i * 3 + 3);
+    const [profile, mine, theirs, account, contact] = snapshots.slice(i * 5, i * 5 + 5);
     if (!profile!.exists || mine!.exists || theirs!.exists) {
       throw forbidden("One of those people can't be added.");
     }
-    return { uid: id, name: profile!.data()!.displayName as string };
+    const name = profile!.data()!.displayName as string;
+    if (requiresRequest(account!.data(), contact!.exists)) {
+      throw forbidden(`${name} only lets contacts add them. Send them an invite link instead.`);
+    }
+    return { uid: id, name };
   });
 }
 
@@ -129,6 +137,9 @@ export async function groupAction(uid: string, cid: string, action: GroupAction)
         }
         const added = invitees.filter((i) => !before.includes(i.uid));
         if (!added.length) return { before, after: before };
+        // Read again here: someone may have blocked the other since the first check.
+        const blocks = await tx.getAll(...added.flatMap((i) => [blockRef(uid, i.uid), blockRef(i.uid, uid)]));
+        if (blocks.some((b) => b.exists)) throw forbidden("One of those people can't be added.");
         const after = [...before, ...added.map((i) => i.uid)];
         if (after.length > LIMITS.groupMembers) {
           throw new ApiError(400, `Groups are limited to ${LIMITS.groupMembers} people.`, 'invalid');

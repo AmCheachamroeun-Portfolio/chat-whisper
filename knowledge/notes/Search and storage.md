@@ -11,7 +11,7 @@ Background: [[docs · ARCHITECTURE]], [[Messaging]].
 
 ## On the device
 
-- Drafts, unsent queue and own wallpapers: [[lib · indexeddb · db.ts|db.ts]], one database per account
+- Drafts, unsent queue, waiting files and own wallpapers: [[lib · indexeddb · db.ts|db.ts]], one database per account
 - Tabs stay in step through [[features · chat · store-channel.ts|store-channel]]
 - Usage and clearing: [[features · settings · storage-settings.tsx|storage-settings]], [[features · settings · device-data.ts|device-data]]. Clearing never touches the server, and unsent work is kept unless chosen
 

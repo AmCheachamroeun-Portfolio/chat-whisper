@@ -13,12 +13,14 @@ const raw = {
   // Optional: only push notifications need these two.
   messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
   vapidKey: process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY,
+  // Optional: turns on App Check in the browser.
+  appCheckSiteKey: process.env.NEXT_PUBLIC_FIREBASE_APPCHECK_SITE_KEY,
 };
 
 export const isPlaceholder = (value: string | undefined | null): boolean =>
   !value || !value.trim() || value.trim().startsWith('YOUR_');
 
-const REQUIRED: Record<Exclude<keyof typeof raw, 'appUrl' | 'messagingSenderId' | 'vapidKey'>, string> = {
+const REQUIRED: Record<Exclude<keyof typeof raw, 'appUrl' | 'messagingSenderId' | 'vapidKey' | 'appCheckSiteKey'>, string> = {
   apiKey: 'NEXT_PUBLIC_FIREBASE_API_KEY',
   authDomain: 'NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN',
   projectId: 'NEXT_PUBLIC_FIREBASE_PROJECT_ID',
@@ -33,6 +35,9 @@ export const missingClientVariables: string[] = Object.entries(REQUIRED)
 export const isFirebaseConfigured = missingClientVariables.length === 0;
 
 export const useEmulators = process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATORS === 'true';
+
+/** A reCAPTCHA Enterprise site key, or '' when App Check is off. */
+export const appCheckSiteKey = useEmulators || isPlaceholder(raw.appCheckSiteKey) ? '' : raw.appCheckSiteKey!.trim();
 
 export const vapidKey = raw.vapidKey ?? '';
 export const isPushConfigured = isFirebaseConfigured && !useEmulators && !isPlaceholder(raw.messagingSenderId) && !isPlaceholder(raw.vapidKey);

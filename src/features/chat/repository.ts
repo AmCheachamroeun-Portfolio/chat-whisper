@@ -7,8 +7,9 @@ import { useSession } from '@/features/auth/session';
 import { announceMessage } from '@/features/notifications/push';
 import { firebase } from '@/lib/firebase/client';
 import type { OutboxItem } from '@/lib/indexeddb/db';
-import type { Conversation, ConversationState, Member, Message, PinRef, Receipt } from '@/types/models';
-import { previewText } from './model';
+import type { Conversation, ConversationState, Member, Message, PinRef, Receipt, ReplyRef } from '@/types/models';
+import { replyRefFor } from './composer-driver';
+import { storedPreview } from './model';
 
 const millis = (value: unknown): number => (value instanceof Timestamp ? value.toMillis() : 0);
 
@@ -87,7 +88,7 @@ export async function commitMessage(uid: string, item: OutboxItem, caughtUp: boo
   batch.update(conversationDoc(item.conversationId), {
     lastMessage: {
       id: item.id, senderId: uid, type: item.type,
-      text: previewText(item.type, item.text, item.attachment?.name),
+      text: storedPreview(item.type, item.text, item.attachment?.name),
     },
     lastActivityAt: serverTimestamp(),
     messageCount: increment(1),
@@ -114,12 +115,13 @@ export async function messageExists(cid: string, mid: string): Promise<boolean> 
   }
 }
 
-/** True only when the server confirms the message exists and has been deleted. */
-export async function messageWasDeleted(cid: string, mid: string): Promise<boolean> {
+/** A fresh quotation of a message as the server holds it now, or null if it can't be read. */
+export async function currentQuote(cid: string, mid: string): Promise<ReplyRef | null> {
   try {
-    return !!(await getDocFromServer(doc(messagesCol(cid), mid))).data()?.deletedAt;
+    const snapshot = await getDocFromServer(doc(messagesCol(cid), mid));
+    return snapshot.exists() ? replyRefFor(toMessage(snapshot)) : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -143,7 +145,7 @@ export async function editMessage(conversation: Conversation, message: Message, 
     const batch = writeBatch(firebase().db);
     batch.update(target, change);
     batch.update(conversationDoc(conversation.id), {
-      lastMessage: { ...conversation.lastMessage, text: previewText(message.type, text, message.attachment?.name) },
+      lastMessage: { ...conversation.lastMessage, text: storedPreview(message.type, text, message.attachment?.name) },
     });
     // If a newer message arrived meanwhile the preview no longer applies; the edit still does.
     await batch.commit().catch(() => updateDoc(target, change));

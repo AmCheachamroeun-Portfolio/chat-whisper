@@ -33,6 +33,11 @@ export interface Preferences {
   showLastSeen: boolean;
   /** Shares when you have read messages, and shows when others have. */
   readReceipts: boolean;
+  /** Shows others when you are typing. */
+  showTyping: boolean;
+  /** 'contacts': only people you have added can start a chat with you or add you to a group. */
+  whoCanMessage: 'everyone' | 'contacts';
+  allowRequests: boolean;
   inAppAlerts: boolean;
   browserNotifications: boolean;
   messagePreviews: boolean;
@@ -150,7 +155,15 @@ export interface Message {
   failed?: boolean;
 }
 
-export type NotificationType = 'group_added' | 'group_removed' | 'role_changed' | 'ownership';
+export type NotificationType = 'group_added' | 'group_removed' | 'role_changed' | 'ownership' | 'request_accepted';
+
+/** A pending contact request, visible to the two people it names. */
+export interface ContactRequest {
+  from: string;
+  to: string;
+  note: string;
+  createdAt: number;
+}
 
 export interface AppNotification {
   id: string;

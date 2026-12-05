@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Logo } from '@/components/shared/logo';
 import { buttonClass } from '@/components/ui/button';
+import { LegalLinks } from '@/features/marketing/legal-links';
 import { AppPreview } from '@/features/marketing/preview';
 import { APP_NAME, TAGLINE } from '@/lib/constants';
 import { WALLPAPERS } from '@/lib/theme';
@@ -103,7 +104,7 @@ export default function LandingPage() {
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-6 py-8 text-[13.5px] text-muted">
           <Logo size={22} />
           <span>A portfolio project.</span>
-          <span className="flex gap-4"><Link href="/demo" className="hover:text-ink">Demo</Link><Link href="/sign-in" className="hover:text-ink">Sign in</Link><Link href="/sign-up" className="hover:text-ink">Create account</Link></span>
+          <span className="flex flex-wrap gap-4"><Link href="/demo" className="hover:text-ink">Demo</Link><Link href="/sign-in" className="hover:text-ink">Sign in</Link><Link href="/sign-up" className="hover:text-ink">Create account</Link><LegalLinks className="gap-x-4" /></span>
         </div>
       </footer>
     </div>

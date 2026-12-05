@@ -2,7 +2,7 @@
 
 > The database rules and server logic have tests against Firebase emulators (`tests/emulator/`) that **have not been run**. Run `npm run test:rules` and fix any failures before relying on them.
 >
-> Changes to `firestore.rules` are **not deployed** by anything in this repository. For the December 2026 feature release, deploy the rules before the app (see [DEPLOYMENT.md](DEPLOYMENT.md)).
+> Changes to `firestore.rules` and `database.rules.json` are **not deployed** by anything in this repository. For the completion release, deploy the app and both rule files together (see [DEPLOYMENT.md](DEPLOYMENT.md)).
 
 ## Principles
 
@@ -19,6 +19,12 @@
 | Changing another person's message | Only the sender may edit; reactions may change only your own entry |
 | Making yourself admin | Clients cannot write roles; the server applies role rules |
 | Messaging after a block | Direct conversation is locked; rules refuse new messages; new chats and group invitations are refused |
+| Writing a false conversation preview or reply quotation | Rules compare both with the stored message: same sender and type, and the text (or the start of a long one) |
+| Opening a chat with someone who only accepts contacts | Server refuses the new conversation or group addition; they can only be asked |
+| Reading or forging contact requests | Only the two people named can read one; only the server writes them |
+| Reading reports | No signed-in account can read or write them; the owner uses a script with Admin credentials |
+| Others reading your receipts after you switched them off, or reading theirs | Rules refuse reads of other members' receipts to someone who doesn't share; a server call removes ones already written |
+| Showing typing when you hid it | Realtime Database rules refuse the write |
 | Quoting the words of a deleted message | Server replaces them in existing replies; updated rules refuse new quotes of them |
 | Being sent to another site after sign-in | The "return to" address must be a path on this site |
 | Seeing someone's email | Stored only in the private `users` document |
@@ -45,7 +51,31 @@
 
 Every handler goes through `server/http.ts`: ID token verified, email verification required (except account deletion), 16 KB body limit, schema validation, rate limit, and errors that reveal nothing internal. Account deletion also checks that the token is not revoked and that sign-in happened within 5 minutes.
 
-Limits per user (requests / seconds): profile 20/600, username check 60/60, conversation 30/600, group 60/600, message action 60/60, block 30/600, upload signing 40/600, file link 600/600, account 5/3600, presence repair 6/600, invite management 40/600, invite preview and join 20/600, push registration 30/600, push announcement 120/60.
+Limits per user (requests / seconds): profile 20/600, username check 60/60, conversation 30/600, group 60/600, message action 60/60, block 30/600, upload signing 40/600, file link 600/600, account 5/3600, presence repair 6/600, invite management 40/600, invite preview and join 20/600, push registration 30/600, push announcement 120/60, contact requests 30/600, reports 10/3600.
+
+## Contact requests
+
+A request is one document per direction, so repeats add nothing. Blocking either way refuses it with the same wording and removes anything pending. A declined sender is not told and cannot ask again for 30 days. At most 50 can be waiting. Existing contacts and conversations are unaffected, and "Who can start a chat with you" does not apply to them or to invite links.
+
+## Reports
+
+Filed only through the server, one per reporter and target, 10 per hour. For a message the server checks that the reporter belongs to the conversation, and copies that message's text, file name and time; for a person it copies the public profile. Nothing else from the conversation is copied. The owner reviews them with `scripts/reports.mjs`; its output contains reported content. There is no automated moderation, no response promise, and no in-app admin screen.
+
+## Invite links and QR codes
+
+QR codes are drawn in the browser; no QR service sees the link. A code is the link: anyone who photographs it can use it within its limits. A profile code holds only the profile address, which still requires sign-in and respects blocking. An invite waiting for sign-in is kept in `localStorage` for up to two hours and cleared on sign-out or when a different account signs in.
+
+## App Check (optional, off)
+
+App Check asks Google reCAPTCHA Enterprise to vouch that requests come from your web app. It adds to sign-in and rules and replaces neither.
+
+1. Check current reCAPTCHA Enterprise pricing. When this was written (December 2026) there was a free monthly quota of 10,000 assessments, with charges beyond it, which needs billing set up.
+2. Create a score-based website key for your domain and register the web app under Firebase **App Check** with the reCAPTCHA Enterprise provider.
+3. Set `NEXT_PUBLIC_FIREBASE_APPCHECK_SITE_KEY` and redeploy. The browser now attaches tokens, and the Content Security Policy admits reCAPTCHA.
+4. Watch the App Check metrics until your real traffic shows as verified.
+5. Only then, if you choose, set `APP_CHECK_ENFORCE=true` (this app's API) and switch on enforcement per Firebase product in the console. Nothing in this repository enforces it for you.
+
+No debug token support is set up, so local development against an enforced real project would be refused; emulator mode ignores App Check. It has not been tried against a real project.
 
 ## Files
 
@@ -54,6 +84,21 @@ Allowed: JPEG, PNG, WebP, GIF images (8 MB); a fixed list of document types (10 
 ## Service worker
 
 It caches build files, icons, wallpapers and a static offline page. It never stores pages, API responses, tokens, messages or attachments.
+
+## Fixed in the 5 December 2026 completion review
+
+None of these fixes has a new test, and rule changes are untried against the emulator.
+
+| Problem | Fix |
+| --- | --- |
+| A modified app could write a misleading conversation preview or reply quotation | Rules check both against the stored message |
+| Old revoked invite links could hide live ones from managers and get past the limit of 10 active links | Only unexpired links are read; revoking ends a link's time |
+| Two simultaneous requests could create more invite links than allowed | Creation is a transaction |
+| Turning read receipts off left earlier receipts readable | Reads are refused by rules and old receipts removed |
+| Read positions in conversations outside the loaded list stayed visible to members | One-time clean-up at sign-in, and an owner script |
+| A message delivered while the app was closing could miss its notification request | The queue re-announces it on recovery; requests are retried briefly |
+| A database error while claiming a notification was treated as "already sent", and a failed send could not be retried | Only a true duplicate counts; the claim is released when nothing was delivered |
+| Edits and deletions did not reach older pages that had been read once | Bounded change listeners cover them |
 
 ## Sessions
 
@@ -90,12 +135,15 @@ Not changed, and why: the Content Security Policy still allows inline scripts (s
 
 ## Abandoned uploads
 
-Nothing deletes files automatically. `scripts/cleanup-uploads.mjs` is a manual tool for the owner: it lists uploads that were started but never finished (older than 48 hours), and removes them only when run with `--delete`. Finished uploads that were never sent are **not** covered, because nothing records whether a finished file is referenced. It has not been run against a real project.
+Nothing deletes files automatically. `scripts/cleanup-uploads.mjs` is a manual tool for the owner and only lists unless run with `--delete`:
 
 ```bash
-node --env-file=.env.local scripts/cleanup-uploads.mjs            # preview
-node --env-file=.env.local scripts/cleanup-uploads.mjs --delete   # remove what was listed
+node --env-file=.env.local scripts/cleanup-uploads.mjs                           # unfinished uploads, older than 48 hours
+node --env-file=.env.local scripts/cleanup-uploads.mjs --unreferenced            # finished, but nothing points to them, older than 60 days
+node --env-file=.env.local scripts/cleanup-uploads.mjs --unreferenced --delete   # remove what was listed
 ```
+
+For unreferenced uploads it checks messages, profile photos and group photos, marks a record `retiring` (refusing new uses), checks again, and keeps a file another record shares. The age cannot be set below 35 days, because an unsent message can wait on a device for 30. **It has not been run against a real project.** Take a Firestore export and read the preview first; a file removed from Cloudinary cannot be restored.
 
 ## Secrets
 
@@ -106,23 +154,24 @@ node --env-file=.env.local scripts/cleanup-uploads.mjs --delete   # remove what 
 
 ## Privacy on shared devices
 
-Signing out deletes cached messages, drafts, the unsent queue and own wallpaper pictures, and switches push off for that browser. If another tab holds the cache open, it is cleared by that tab or before a different account reads anything. Someone with access to an unlocked, signed-in device can read what is on it.
+Signing out deletes cached messages, drafts, the unsent queue, files waiting to be sent and own wallpaper pictures, and switches push off for that browser. If another tab holds the cache open, it is cleared by that tab or before a different account reads anything. Someone with access to an unlocked, signed-in device can read what is on it.
 
 ## Not provided
 
 - **No end-to-end encryption.** The operator and cloud providers can technically access data.
-- No App Check, malware scanning, content moderation, reporting tools or audit log.
+- App Check is optional and off. No malware scanning, automated content moderation or audit log.
 - No device or session list, and no per-device sign-out.
 - Push notification text passes through Google's and the browser vendor's push services. Turn off "Show message text", or use "Private notifications" on a chat, to keep it out.
-- A person who blocked you can still be in a group you join by invite link; only the link creator and the owner are checked.
-- Online status, last seen and read receipts are enforced by rules; typing signals follow membership.
+- A person who blocked you can still be in a group you join by invite link; only the link creator, the owner and admins are checked.
 - Blocking does not separate people inside groups they already share.
-- The conversation preview text and a reply's quoted text are limited in length but not verified against the original message.
-- Presence and typing depend on a server-maintained mirror. A queued repair runs on the next membership-related request, not on a timer, so stale access to those two signals (never messages) can last until then. Memberships left stale before this fix are repaired only when that conversation next changes or the browser asks for a presence repair.
+- A stored reply quotation is not updated when the original is edited, and replies created before the new rules are deployed were never checked.
+- Presence and typing depend on a server-maintained mirror. A queued repair runs after a later server request, not on a timer, so stale access to those two signals (never messages) can last until then. Memberships left stale before this fix are repaired only when that conversation next changes or the browser asks for a presence repair.
 
 ## Dependency warnings
 
-On 29 November 2026, `npm audit --omit=dev` reported 4 high-severity entries, all caused by one library: `@grpc/grpc-js` 1.9, which the Firebase web SDK pins for its Node build. The two advisories concern gRPC server and certificate features that this app does not call; the browser does not use gRPC, and server code uses a newer copy. Development tools report further warnings. Checked again on 30 November 2026 with the same result. Re-check after updating `firebase`. Do not run `npm audit fix --force`: it would downgrade Firebase to an old major version.
+On 29 November 2026, `npm audit --omit=dev` reported 4 high-severity entries, all caused by one library: `@grpc/grpc-js` 1.9, which the Firebase web SDK pins for its Node build. The two advisories concern gRPC server and certificate features that this app does not call; the browser does not use gRPC, and server code uses a newer copy. Development tools report further warnings. Checked again on 30 November and 5 December 2026 with the same production result.
+
+On 5 December the full audit also listed development-only entries: `@firebase/rules-unit-testing` and `tar` (through `firebase-tools`), plus moderate warnings in the same tool chain. The `tar` fix needs version 8, outside what those tools accept, so it was not forced. A newer major of `firebase` (13) existed and `@firebase/firestore` still depended on the same gRPC line, so upgrading would not clear the warning. Re-check after updating `firebase`. Do not run `npm audit fix --force`: it would downgrade Firebase to an old major version.
 
 ## Reporting
 

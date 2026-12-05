@@ -168,6 +168,8 @@ Replace every `YOUR_…` placeholder. `.env.local` is ignored by Git; check with
 | `NEXT_PUBLIC_FIREBASE_*` | Step 3 |
 | `FIREBASE_ADMIN_*` | Step 9 |
 | `CLOUDINARY_*` | Step 10 |
+| `NEXT_PUBLIC_FIREBASE_APPCHECK_SITE_KEY` | Optional, App Check ([SECURITY.md](SECURITY.md#app-check-optional-off)). Leave the placeholder to keep it off |
+| `APP_CHECK_ENFORCE` | Keep `false` until real traffic verifies |
 | `NEXT_PUBLIC_USE_FIREBASE_EMULATORS` | Keep `false` |
 
 ## 15. Run locally
@@ -201,6 +203,8 @@ In your Vercel project: **Settings → Environment Variables**. Add every variab
 ## 18. Production preparation
 
 Follow [DEPLOYMENT.md](DEPLOYMENT.md).
+
+Before inviting anyone else, fill in your name, contact, data region, governing law, minimum age and effective date in `src/lib/legal.ts`, and have the `/privacy` and `/terms` wording checked for where you operate. Until every field is filled, both pages show a "Draft" notice and ask search engines not to list them.
 
 Optional: to delete old records automatically, add Firestore **TTL policies** on collection groups `rateLimits` and `pushSent`, field `expiresAt`. TTL deletes require billing to be enabled; without it the records simply remain (one small document per user per action type).
 

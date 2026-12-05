@@ -1,10 +1,10 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
-import { Timestamp } from 'firebase-admin/firestore';
+import { Timestamp, type DocumentData } from 'firebase-admin/firestore';
 import { getMessaging, type Message as PushMessage } from 'firebase-admin/messaging';
 import { previewText } from '@/features/chat/model';
 import { LIMITS } from '@/lib/constants';
-import { forbidden } from '../errors';
+import { ApiError, forbidden } from '../errors';
 import { adminApp, adminDb } from '../firebase-admin';
 import { blockRef, conversationRef, profileRef } from './shared';
 
@@ -68,18 +68,31 @@ export async function removeAllDevices(uid: string) {
   await devicesOf(uid).delete();
 }
 
+const claimOf = (cid: string, mid: string) => adminDb().collection('pushSent').doc(`${cid}_${mid}`);
+const ALREADY_EXISTS = 6;
+
 /** Claims the right to announce a message once, so retries never notify twice. */
 async function claim(cid: string, mid: string): Promise<boolean> {
   try {
-    await adminDb().collection('pushSent').doc(`${cid}_${mid}`).create({
+    await claimOf(cid, mid).create({
       // For a time-to-live policy; see docs/DEPLOYMENT.md.
       expiresAt: Timestamp.fromMillis(Date.now() + 24 * 3_600_000),
     });
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    if ((error as { code?: unknown }).code === ALREADY_EXISTS) return false;
+    throw error;
   }
 }
+
+/** Gives the claim back when nothing reached anyone, so the sender's retry can try again. */
+const release = (cid: string, mid: string) => claimOf(cid, mid).delete().catch(() => {});
+
+const notDelivered = () => new ApiError(503, 'Notifications couldn’t be sent just now.', 'push_retry');
+
+/** The browser unsubscribed or was reset, so there is nothing left to deliver to. */
+const isGone = (code: string | undefined) =>
+  code === 'messaging/installation-id-not-registered' || code === 'messaging/registration-token-not-registered';
 
 export async function notifyMessage(uid: string, cid: string, mid: string): Promise<{ sent: number }> {
   const ref = conversationRef(cid);
@@ -96,7 +109,22 @@ export async function notifyMessage(uid: string, cid: string, mid: string): Prom
     .map((snapshot, i) => ({ uid: others[i]!, devices: (snapshot.data()?.devices as Devices) ?? {} }))
     .filter((r) => Object.keys(r.devices).length);
   if (!registered.length || !(await claim(cid, mid))) return { sent: 0 };
+  try {
+    return await deliver(uid, cid, conversation, message, registered);
+  } catch (error) {
+    // Nothing is known to have been sent: failures after sending are handled inside.
+    await release(cid, mid);
+    throw error;
+  }
+}
 
+async function deliver(
+  uid: string,
+  cid: string,
+  conversation: DocumentData,
+  message: DocumentData,
+  registered: Array<{ uid: string; devices: Devices }>,
+): Promise<{ sent: number }> {
   const details = await adminDb().getAll(
     profileRef(uid),
     ...registered.flatMap((r) => {
@@ -133,13 +161,16 @@ export async function notifyMessage(uid: string, cid: string, mid: string): Prom
 
   const result = await getMessaging(adminApp()).sendEach(outgoing.slice(0, 500).map((o) => o.message));
   const dead = new Map<string, string[]>();
+  let failed = 0;
   result.responses.forEach((response, i) => {
-    const code = response.error?.code;
-    // The browser unsubscribed or was reset, so there is nothing left to deliver to.
-    if (code !== 'messaging/installation-id-not-registered' && code !== 'messaging/registration-token-not-registered') return;
+    if (!response.error) return;
+    if (!isGone(response.error.code)) { failed += 1; return; }
     const { uid: owner, hash } = outgoing[i]!;
     dead.set(owner, [...(dead.get(owner) ?? []), hash]);
   });
-  for (const [owner, hashes] of dead) await forget(owner, hashes);
+  // Tidying up must not turn a delivered notification into a retry, which would repeat it.
+  for (const [owner, hashes] of dead) await forget(owner, hashes).catch(() => {});
+  // With some delivered, retrying would notify those people twice.
+  if (failed && !result.successCount) throw notDelivered();
   return { sent: result.successCount };
 }

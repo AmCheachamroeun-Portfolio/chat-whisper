@@ -25,6 +25,7 @@ const storage = {
 export async function claimCache(uid: string) {
   const previous = storage.get();
   if (previous && previous !== uid) {
+    keepInvite(null);
     await Dexie.delete(databaseName(previous)).catch(() => {});
     await destroyFirestoreCache().catch(() => {});
   }

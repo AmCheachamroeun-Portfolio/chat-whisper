@@ -16,14 +16,14 @@ import { displayNameOf, useProfiles } from '@/features/profile/profiles';
 import { usePresence } from '@/features/presence/presence';
 import { GlobalSearch } from '@/features/search/global-search';
 import { useLongPress } from '@/hooks/use-long-press';
-import { toastError } from '@/stores/toast';
+import { toast, toastError } from '@/stores/toast';
 import { formatListTime } from '@/utils/format';
 import { ConversationRow } from './conversation-row';
 import { ListFrame, NEW_BUTTON } from './list-frame';
 import { MuteDialog, UNMUTE } from './mute-dialog';
 import { useSavedMessages } from './saved';
 import { useListSort } from './use-list-sort';
-import { loadMoreConversations, useEntries, useWorkspace, type Entry } from './workspace';
+import { loadMoreConversations, pinRefusal, useEntries, useWorkspace, type Entry } from './workspace';
 
 const EMPTY: Record<ConversationFilter, string> = {
   all: 'Start a conversation with someone by their username.',
@@ -57,7 +57,11 @@ export function ConversationList() {
     const set = (patch: StatePatch) => update(id, patch);
     const unread = e.unread > 0 || e.state.markedUnread;
     return [
-      { label: e.state.pinned ? 'Unpin' : 'Pin', icon: e.state.pinned ? PinOff : Pin, onSelect: () => void set({ pinned: !e.state.pinned }) },
+      { label: e.state.pinned ? 'Unpin' : 'Pin', icon: e.state.pinned ? PinOff : Pin, onSelect: () => {
+        const refusal = e.state.pinned ? null : pinRefusal();
+        if (refusal) toast(refusal);
+        else void set({ pinned: !e.state.pinned });
+      } },
       { label: unread ? 'Mark as read' : 'Mark as unread', icon: MailOpen, onSelect: () => {
         void set({ markedUnread: !unread });
         if (e.unread > 0) markRead(id, uid, e.conversation.messageCount).catch(() => {});

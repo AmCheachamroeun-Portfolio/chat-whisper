@@ -21,8 +21,10 @@ Full schema: [[docs · DATABASE]]. Threats and protections: [[docs · SECURITY]]
 | `publicProfiles/{uid}` | Signed-in read; searches capped at 20 and only for `discoverable` profiles; the server writes |
 | `conversations/{cid}` | Members read; may update only as part of sending or editing (never `pins`) |
 | `conversations/{cid}/members` | Members read; own send time only (old read fields may only be removed) |
-| `conversations/{cid}/receipts/{uid}` | Members read; written only by that member while read receipts are on |
-| `conversations/{cid}/messages` | Members read, create, edit own, react |
+| `conversations/{cid}/receipts/{uid}` | Own always; others' only while you share yours too; written only by that member while read receipts are on |
+| `conversations/{cid}/messages` | Members read, create, edit own, react; previews and reply quotations must match the real message |
+| `contactRequests` | Read by the two people named; the server writes |
+| `reports`, `requestCooldowns` | None; server only |
 | `usernames`, `media`, `rateLimits`, `mirrorRepairs`, `pushDevices`, `pushTokens`, `pushSent`, `conversations/{cid}/invites` and `removed` | None; server only |
 
 ## Realtime Database
@@ -30,7 +32,7 @@ Full schema: [[docs · DATABASE]]. Threats and protections: [[docs · SECURITY]]
 | Path | Browser access |
 | --- | --- |
 | `status/{uid}` | Owner writes; visible to people sharing a conversation, subject to blocks and privacy settings |
-| `prefs/{uid}` | Owner only |
+| `prefs/{uid}` | Owner only; hiding typing also blocks typing writes |
 | `typing/{cid}` | Members of the conversation |
 | `members`, `access`, `blocks` | None; the server mirrors them ([[server · mirror.ts|mirror.ts]]) |
 

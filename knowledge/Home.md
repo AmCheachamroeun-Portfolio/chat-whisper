@@ -19,6 +19,7 @@ If the links below look empty, generate the notes first: `node scripts/knowledge
 - [[Media]]: photos, files and voice messages through Cloudinary
 - [[Saved messages and pins]]: private notes conversation, pinned messages, shared media
 - [[Privacy and visibility]]: read receipts, online status, search visibility
+- [[Requests reporting and sharing]]: contact requests, reports, QR codes, legal pages, App Check
 - [[Search and storage]]: message search, offline queue, on-device data
 - [[Installable app and push]]: service worker, updates, notifications
 - [[Guest demo]]: try the interface without an account

@@ -8,17 +8,24 @@ const emulatorSources = useEmulators
   ? 'http://127.0.0.1:* ws://127.0.0.1:* http://localhost:* ws://localhost:*'
   : '';
 
+// reCAPTCHA is only allowed in builds that turn App Check on.
+const appCheckKey = process.env.NEXT_PUBLIC_FIREBASE_APPCHECK_SITE_KEY?.trim();
+const appCheck = !!appCheckKey && !appCheckKey.startsWith('YOUR_') && !useEmulators;
+const recaptchaScripts = appCheck ? 'https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/' : '';
+const recaptchaFrames = appCheck ? 'https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/' : '';
+const recaptchaConnect = appCheck ? 'https://www.google.com/recaptcha/' : '';
+
 // Next.js and the theme bootstrap rely on inline scripts, so script-src keeps
 // 'unsafe-inline'. See docs/SECURITY.md for the trade-off and the nonce upgrade path.
 const csp = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline' ${isDev ? "'unsafe-eval'" : ''} https://apis.google.com https://*.firebaseio.com https://*.firebasedatabase.app ${emulatorSources}`,
+  `script-src 'self' 'unsafe-inline' ${isDev ? "'unsafe-eval'" : ''} https://apis.google.com https://*.firebaseio.com https://*.firebasedatabase.app ${recaptchaScripts} ${emulatorSources}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https://res.cloudinary.com https://api.cloudinary.com https://*.googleusercontent.com",
   "media-src 'self' blob: https://res.cloudinary.com https://api.cloudinary.com",
   "font-src 'self'",
-  `connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebasedatabase.app wss://*.firebasedatabase.app https://api.cloudinary.com https://res.cloudinary.com ${emulatorSources} ${isDev ? 'ws://localhost:*' : ''}`,
-  `frame-src 'self' ${authFrame} https://*.firebaseapp.com https://*.firebaseio.com https://*.firebasedatabase.app ${emulatorSources}`,
+  `connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebasedatabase.app wss://*.firebasedatabase.app https://api.cloudinary.com https://res.cloudinary.com ${recaptchaConnect} ${emulatorSources} ${isDev ? 'ws://localhost:*' : ''}`,
+  `frame-src 'self' ${authFrame} https://*.firebaseapp.com https://*.firebaseio.com https://*.firebasedatabase.app ${recaptchaFrames} ${emulatorSources}`,
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",

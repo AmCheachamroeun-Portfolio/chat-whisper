@@ -21,6 +21,8 @@ export const LIMITS = {
   imageMaxEdge: 1920,
   forwardTargets: 5,
   pins: 5,
+  /** Chats one person can pin; each outside the loaded list needs a listener of its own. */
+  pinnedChats: 50,
   sharedPage: 24,
   /** Messages one person can delete for themselves in one conversation. */
   hiddenMessages: 500,
@@ -33,6 +35,12 @@ export const LIMITS = {
   searchChats: 10,
   exportMessages: 2000,
   activeInvites: 10,
+  /** Contact requests one person can have waiting for an answer. */
+  outgoingRequests: 50,
+  /** Characters in the note sent with a contact request. */
+  requestNote: 200,
+  /** Characters of extra detail in a report. */
+  reportDetails: 500,
   pushDevices: 5,
 } as const;
 
@@ -67,6 +75,11 @@ export const DEFAULT_PREFERENCES = {
   showOnline: true,
   showLastSeen: true,
   readReceipts: true,
+  showTyping: true,
+  /** Who may open a new chat with you or add you to a group. */
+  whoCanMessage: 'everyone',
+  /** Whether people can send you contact requests. */
+  allowRequests: true,
   inAppAlerts: true,
   browserNotifications: false,
   messagePreviews: true,

@@ -15,13 +15,13 @@ const PREFIX = 'cw-static-';
 const CACHE = PREFIX + VERSION;
 const META = 'cw-meta';
 const OFFLINE = '/offline.html';
-const ESSENTIAL = [OFFLINE, '/icon.svg', '/icons/icon-192.png'];
+const ESSENTIAL = [OFFLINE, '/offline.js', '/icon.svg', '/icons/icon-192.png'];
 const MAX_ENTRIES = 220;
 /** On a development server file names are reused, so nothing is cached there. */
 const DEVELOPMENT = new URL(self.location.href).searchParams.has('dev');
 
 const isAsset = (path) =>
-  path.startsWith('/_next/static/') || path.startsWith('/icons/') || path.startsWith('/wallpapers/') || path === '/icon.svg';
+  path.startsWith('/_next/static/') || path.startsWith('/icons/') || path.startsWith('/wallpapers/') || path === '/icon.svg' || path === '/offline.js';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ESSENTIAL)));
@@ -80,14 +80,17 @@ self.addEventListener('message', (event) => {
 
 /* ── Push ─────────────────────────────────────────────────────────────── */
 const CONVERSATION = /^[A-Za-z0-9_-]{1,128}$/;
+const REQUIRES_NOTICE = /AppleWebKit/.test(self.navigator.userAgent) && !/Chrome|Chromium|Android/.test(self.navigator.userAgent);
 
 self.addEventListener('push', (event) => {
   event.waitUntil((async () => {
     let data = {};
     try { data = event.data.json().data || {}; } catch { /* an unreadable push still shows the generic notice */ }
     const windows = await clients.matchAll({ type: 'window', includeUncontrolled: true });
-    // Someone looking at ChatWhisper is told by the app itself.
-    if (windows.some((w) => w.visibilityState === 'visible')) return;
+    const looking = windows.some((w) => w.visibilityState === 'visible');
+    // Someone looking at ChatWhisper is told by the app itself. Safari is the
+    // exception: it withdraws a subscription whose pushes show nothing.
+    if (looking && !REQUIRES_NOTICE) return;
     const user = await currentUser().catch(() => '');
     // Names and text are shown only to the account they were sent to.
     const theirs = user !== '' && user === data.recipient;
@@ -97,7 +100,8 @@ self.addEventListener('push', (event) => {
       icon: '/icons/icon-192.png',
       badge: '/icons/icon-192.png',
       tag: cid || 'chatwhisper',
-      renotify: true,
+      renotify: !looking,
+      silent: looking,
       data: { path: cid ? '/chats/' + cid : '/chats' },
     });
   })());
@@ -109,7 +113,7 @@ self.addEventListener('notificationclick', (event) => {
   event.waitUntil((async () => {
     const windows = await clients.matchAll({ type: 'window', includeUncontrolled: true });
     // Only a window already inside the signed-in app can be moved without reloading it.
-    const open = windows.find((w) => /^\/(chats|settings|contacts|saved|profile)(\/|$)/.test(new URL(w.url).pathname));
+    const open = windows.find((w) => /^\/(chats|settings|contacts|notifications)(\/|$)/.test(new URL(w.url).pathname));
     if (open) {
       await open.focus();
       open.postMessage({ type: 'OPEN', path });

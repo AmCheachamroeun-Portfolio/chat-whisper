@@ -1,14 +1,14 @@
 'use client';
 
-import { Copy, Link2, Share2, Trash2 } from 'lucide-react';
+import { Link2, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Button, IconButton } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { Spinner } from '@/components/ui/spinner';
+import { QrShare } from '@/features/sharing/qr-share';
 import { api } from '@/services/api';
-import { toast, toastError } from '@/stores/toast';
+import { toastError } from '@/stores/toast';
 import type { GroupInvite } from '@/types/api';
-import { copyText } from '@/utils/clipboard';
 import { inviteLink } from './pending-invite';
 
 const DAYS: Array<[1 | 7 | 30, string]> = [[1, '1 day'], [7, '7 days'], [30, '30 days']];
@@ -45,8 +45,6 @@ export function InviteLinks({ cid }: { cid: string }) {
     finally { setBusy(false); }
   };
 
-  const copy = (link: string) => copyText(link).then((ok) => (ok ? toast('Invite link copied') : toastError(null, "Couldn't copy. Select the link and copy it.")));
-
   return (
     <section className="px-3 pb-4">
       <div className="mb-1 flex min-h-8 items-center justify-between px-2">
@@ -71,15 +69,11 @@ export function InviteLinks({ cid }: { cid: string }) {
           <Button size="sm" className="w-full" loading={busy && !revoking} onClick={() => void create()}><Link2 className="size-4" aria-hidden="true" />Create link</Button>
 
           {created && (
-            <div role="status" className="rounded-[13px] bg-accent-soft p-2.5">
-              <p className="text-[12.5px] font-medium">Copy it now. For safety it can’t be shown again.</p>
-              <input readOnly value={created} aria-label="New invite link" onFocus={(e) => e.target.select()} className="field mt-1.5 !min-h-9 !py-1 !text-[13px]" />
-              <div className="mt-1.5 flex gap-1.5">
-                <Button size="sm" variant="secondary" onClick={() => void copy(created)}><Copy className="size-4" aria-hidden="true" />Copy</Button>
-                {typeof navigator.share === 'function' && (
-                  <Button size="sm" variant="secondary" onClick={() => void navigator.share({ url: created }).catch(() => {})}><Share2 className="size-4" aria-hidden="true" />Share</Button>
-                )}
-              </div>
+            <div role="status" className="space-y-2.5 rounded-[13px] bg-accent-soft p-2.5">
+              <p className="text-[12.5px] font-medium">Copy or save it now. For safety it can’t be shown again.</p>
+              <input readOnly value={created} aria-label="New invite link" onFocus={(e) => e.target.select()} className="field !min-h-9 !py-1 !text-[13px]" />
+              <QrShare link={created} label="QR code for this invite link" fileName="chatwhisper-invite.png" />
+              <p className="text-[12px] text-muted">The code is the link itself: anyone who scans it can join until it ends or you revoke it.</p>
             </div>
           )}
 

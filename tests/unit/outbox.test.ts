@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const repository = vi.hoisted(() => ({ commitMessage: vi.fn(), messageExists: vi.fn(), messageWasDeleted: vi.fn() }));
+const repository = vi.hoisted(() => ({ commitMessage: vi.fn(), messageExists: vi.fn(), currentQuote: vi.fn() }));
 vi.mock('@/features/chat/repository', () => repository);
+vi.mock('@/features/notifications/push', () => ({ announceMessage: vi.fn() }));
 
 import { loadDraft, resetDrafts, saveDraft } from '@/features/chat/drafts';
 import { discard, enqueue, retry, startOutbox, stopOutbox, useOutbox } from '@/features/chat/outbox';
@@ -15,7 +16,7 @@ beforeEach(async () => {
   vi.resetAllMocks();
   repository.commitMessage.mockResolvedValue(undefined);
   repository.messageExists.mockResolvedValue(false);
-  repository.messageWasDeleted.mockResolvedValue(false);
+  repository.currentQuote.mockResolvedValue(null);
   // Node has no IndexedDB, so this exercises the in-memory fallback.
   await startOutbox('alice', () => true);
 });
@@ -49,7 +50,7 @@ describe('outbox', () => {
 
   it('removes quoted words when the original was deleted while the reply waited', async () => {
     repository.commitMessage.mockRejectedValueOnce(new Error('rejected'));
-    repository.messageWasDeleted.mockResolvedValue(true);
+    repository.currentQuote.mockResolvedValue({ id: 'q', senderId: 'bob', type: 'text', preview: 'Message deleted' });
     await enqueue({ ...draft('1'), replyTo: { id: 'q', senderId: 'bob', type: 'text', preview: 'secret' } });
     await settled(() => expect(useOutbox.getState().items).toEqual([]));
     expect(repository.commitMessage.mock.calls[1]![1].replyTo.preview).toBe('Message deleted');

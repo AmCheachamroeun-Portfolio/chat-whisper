@@ -1,7 +1,7 @@
 import 'server-only';
 import { FieldValue, Timestamp, type DocumentReference } from 'firebase-admin/firestore';
 import type { z } from 'zod';
-import { previewText } from '@/features/chat/model';
+import { storedPreview } from '@/features/chat/model';
 import { DELETED_PREVIEW } from '@/lib/constants';
 import { canModerateMessage, canPinMessages, canSendMessages } from '@/features/groups/permissions';
 import type { forwardMessageSchema } from '@/lib/validation/schemas';
@@ -101,7 +101,7 @@ export async function forwardMessage(uid: string, input: z.output<typeof forward
       tx.update(ref, {
         lastMessage: {
           id: target.messageId, senderId: uid, type: message.type,
-          text: previewText(message.type, message.text, attachment?.name),
+          text: storedPreview(message.type, message.text, attachment?.name),
         },
         messageCount: FieldValue.increment(1),
         lastActivityAt: FieldValue.serverTimestamp(),

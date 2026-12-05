@@ -1,6 +1,6 @@
 'use client';
 
-import { onDisconnect, onValue, push, ref, remove, serverTimestamp, set } from 'firebase/database';
+import { onDisconnect, onValue, push, ref, remove, serverTimestamp, set, update } from 'firebase/database';
 import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { firebase } from '@/lib/firebase/client';
@@ -19,7 +19,8 @@ export function startPresence(uid: string, showOnline: boolean, showLastSeen: bo
   const { rtdb } = firebase();
   const connection = push(ref(rtdb, `status/${uid}/connections`));
   const lastSeen = ref(rtdb, `status/${uid}/lastSeen`);
-  void set(ref(rtdb, `prefs/${uid}`), { showOnline, showLastSeen }).catch(() => {});
+  // update(), not set(), so the separately written typing choice is left alone.
+  void update(ref(rtdb, `prefs/${uid}`), { showOnline, showLastSeen }).catch(() => {});
   if (!showLastSeen) void remove(lastSeen).catch(() => {});
 
   const stop = onValue(ref(rtdb, '.info/connected'), async (snapshot) => {
@@ -39,6 +40,11 @@ export function startPresence(uid: string, showOnline: boolean, showLastSeen: bo
     if (shareLastSeen) await set(lastSeen, serverTimestamp());
   };
   return () => { const run = teardown; teardown = null; void run?.().catch(() => {}); };
+}
+
+/** Copied to the Realtime Database so its rules can refuse typing signals while this is off. */
+export function publishTypingChoice(uid: string, showTyping: boolean) {
+  void set(ref(firebase().rtdb, `prefs/${uid}/showTyping`), showTyping).catch(() => {});
 }
 
 export async function goOffline() {

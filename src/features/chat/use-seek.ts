@@ -23,7 +23,7 @@ const STALL_MS = 12_000;
  * Bounded: after LIMITS.seekPages pages it stops and says so, so following an old
  * reference can never download a whole conversation unasked.
  */
-export function useSeek(history: History, onFound: (id: string) => void, onFail: (reason: SeekFailure) => void) {
+export function useSeek(history: History, onFound: (id: string) => void, onFail: (reason: SeekFailure, target: SeekTarget) => void) {
   const [seek, setSeek] = useState<{ target: SeekTarget; at: number } | null>(null);
   const pages = useRef(0);
   const latest = useRef({ history, onFound, onFail });
@@ -37,7 +37,7 @@ export function useSeek(history: History, onFound: (id: string) => void, onFail:
 
   useEffect(() => {
     if (!seek) return;
-    const giveUp = (reason: SeekFailure) => { setSeek(null); latest.current.onFail(reason); };
+    const giveUp = (reason: SeekFailure) => { setSeek(null); latest.current.onFail(reason, seek.target); };
     const step = () => {
       const { history: now, onFound: found } = latest.current;
       const { target } = seek;

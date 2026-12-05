@@ -1,11 +1,11 @@
 'use client';
 
 import { create } from 'zustand';
-import { DELETED_PREVIEW } from '@/lib/constants';
+import { announceMessage } from '@/features/notifications/push';
 import { memoryStore, openLocalStore, type LocalStore, type OutboxItem } from '@/lib/indexeddb/db';
 import type { Message } from '@/types/models';
 import { ClientError } from '@/services/api';
-import { commitMessage, messageExists, messageWasDeleted } from './repository';
+import { commitMessage, currentQuote, messageExists } from './repository';
 import { announceStoreChange, closeStoreChannel, openStoreChannel } from './store-channel';
 
 /** Minimum spacing between sends; the security rules reject bursts faster than 300 ms. */
@@ -142,10 +142,18 @@ export async function flush(): Promise<void> {
 async function recover(item: OutboxItem) {
   const { conversationId: cid, replyTo } = item;
   // A retry of an already delivered ID is rejected by the rules: treat it as sent.
-  if (await messageExists(cid, item.id)) return store.removeOutbox(item.id);
-  // The quoted message was deleted while this reply waited, so its words must go.
-  if (replyTo && replyTo.preview !== DELETED_PREVIEW && (await messageWasDeleted(cid, replyTo.id))) {
-    return store.putOutbox({ ...item, replyTo: { ...replyTo, preview: DELETED_PREVIEW } });
+  if (await messageExists(cid, item.id)) {
+    // It may have arrived just before the app closed, with nobody told yet. Repeats are ignored.
+    announceMessage(cid, item.id);
+    return store.removeOutbox(item.id);
+  }
+  // The quoted message was edited or deleted while this reply waited. The rules accept
+  // only its present words, so the quotation is taken again.
+  if (replyTo) {
+    const quote = await currentQuote(cid, replyTo.id);
+    if (quote && (quote.preview !== replyTo.preview || quote.type !== replyTo.type)) {
+      return store.putOutbox({ ...item, replyTo: quote });
+    }
   }
   const count = (rejections.get(item.id) ?? 0) + 1;
   if (count <= AUTO_RETRIES) {

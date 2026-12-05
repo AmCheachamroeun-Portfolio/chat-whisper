@@ -1,6 +1,6 @@
 'use client';
 
-import { auth } from '@/lib/firebase/client';
+import { appCheckHeaders, auth } from '@/lib/firebase/client';
 import { api, ClientError } from '@/services/api';
 
 interface Access { url: string; expiresAt: number }
@@ -42,7 +42,7 @@ export function getThumbnailUrl(mediaId: string): Promise<string> {
     const user = auth().currentUser;
     if (!user) throw new ClientError('Sign in to continue.', 'unauthenticated');
     const response = await fetch(`/api/media/${mediaId}/thumbnail`, {
-      headers: { Authorization: `Bearer ${await user.getIdToken()}` },
+      headers: { Authorization: `Bearer ${await user.getIdToken()}`, ...(await appCheckHeaders()) },
       cache: 'no-store',
     });
     if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) {

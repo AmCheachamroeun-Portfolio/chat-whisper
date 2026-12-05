@@ -1,6 +1,6 @@
 /**
  * Dexie stores only what Firestore's own offline cache cannot: drafts, unsent
- * messages and pictures chosen as wallpapers.
+ * messages, files picked but not yet sent, and pictures chosen as wallpapers.
  * Synced data is never duplicated here. Each account gets its
  * own database, deleted on sign-out. If IndexedDB is unavailable (private mode,
  * quota), an in-memory store keeps the app working for the session.
@@ -25,6 +25,38 @@ export interface OutboxItem {
   status: 'queued' | 'failed';
 }
 
+/**
+ * A file picked in the composer and not yet sent, kept so that closing the page or
+ * losing the connection doesn't lose it. It is never uploaded without being sent.
+ */
+export interface KeptFile {
+  conversationId: string;
+  file: Blob;
+  name: string;
+  kind: 'image' | 'video' | 'file';
+  updatedAt: number;
+}
+
+export const KEPT_FILE_TTL_MS = 7 * 86_400_000;
+export const MAX_KEPT_FILES = 5;
+export const MAX_KEPT_BYTES = 60 * 1024 * 1024;
+
+/** The oldest files to drop so that `incoming` fits within both limits. */
+export function filesToDrop(held: Array<{ conversationId: string; size: number; updatedAt: number }>, incoming: { conversationId: string; size: number }) {
+  // One per conversation: the new file replaces whatever that conversation held.
+  const others = held.filter((f) => f.conversationId !== incoming.conversationId).sort((a, b) => b.updatedAt - a.updatedAt);
+  let count = 1;
+  let bytes = incoming.size;
+  return others.filter((f) => {
+    if (count + 1 <= MAX_KEPT_FILES && bytes + f.size <= MAX_KEPT_BYTES) {
+      count += 1;
+      bytes += f.size;
+      return false;
+    }
+    return true;
+  }).map((f) => f.conversationId);
+}
+
 export const DRAFT_TTL_MS = 30 * 86_400_000;
 /** Long, so that an unsent message is not dropped just because the app stayed closed for a while. */
 export const OUTBOX_TTL_MS = 30 * 86_400_000;
@@ -40,11 +72,13 @@ class UserDatabase extends Dexie {
   drafts!: Table<Draft, string>;
   outbox!: Table<OutboxItem, string>;
   wallpapers!: Table<LocalWallpaper, string>;
+  files!: Table<KeptFile, string>;
   constructor(uid: string) {
     super(databaseName(uid));
     this.version(1).stores({ drafts: 'conversationId, updatedAt', outbox: 'id, createdAt' });
     // Adds a table; existing drafts and unsent messages are untouched.
     this.version(2).stores({ wallpapers: 'key' });
+    this.version(3).stores({ files: 'conversationId, updatedAt' });
   }
 }
 
@@ -61,6 +95,11 @@ export interface LocalStore {
   listWallpapers(): Promise<LocalWallpaper[]>;
   /** null removes the picture. */
   saveWallpaper(key: string, image: Blob | null): Promise<void>;
+  getFile(conversationId: string): Promise<KeptFile | null>;
+  listFiles(): Promise<Array<{ conversationId: string; size: number }>>;
+  /** Resolves false when the file couldn't be kept, for example because storage is full. */
+  keepFile(file: Omit<KeptFile, 'updatedAt'>): Promise<boolean>;
+  removeFile(conversationId: string): Promise<void>;
   destroy(): Promise<void>;
   persistent: boolean;
 }
@@ -80,6 +119,11 @@ export function memoryStore(): LocalStore {
     getWallpaper: async (key) => wallpapers.get(key) ?? null,
     listWallpapers: async () => [...wallpapers].map(([key, image]) => ({ key, image })),
     saveWallpaper: async (key, image) => void (image ? wallpapers.set(key, image) : wallpapers.delete(key)),
+    // Without device storage the composer itself holds the file for as long as it is open.
+    getFile: async () => null,
+    listFiles: async () => [],
+    keepFile: async () => false,
+    removeFile: async () => {},
     destroy: async () => { drafts.clear(); outbox.clear(); wallpapers.clear(); },
   };
 }
@@ -93,6 +137,12 @@ export async function openLocalStore(uid: string): Promise<LocalStore> {
     await db.outbox.where('createdAt').below(Date.now() - OUTBOX_TTL_MS).delete();
     const extra = (await db.drafts.count()) - MAX_DRAFTS;
     if (extra > 0) await db.drafts.orderBy('updatedAt').limit(extra).delete();
+    await db.files.where('updatedAt').below(Date.now() - KEPT_FILE_TTL_MS).delete();
+    const heldFiles = async () => {
+      const found: Array<{ conversationId: string; size: number; updatedAt: number }> = [];
+      await db.files.each((f) => { found.push({ conversationId: f.conversationId, size: f.file.size, updatedAt: f.updatedAt }); });
+      return found;
+    };
     return {
       persistent: true,
       getDraft: async (id) => (await db.drafts.get(id))?.text ?? '',
@@ -110,6 +160,23 @@ export async function openLocalStore(uid: string): Promise<LocalStore> {
         if (image) await db.wallpapers.put({ key, image });
         else await db.wallpapers.delete(key);
       },
+      getFile: async (conversationId) => (await db.files.get(conversationId)) ?? null,
+      listFiles: heldFiles,
+      keepFile: async (item) => {
+        if (item.file.size > MAX_KEPT_BYTES) return false;
+        try {
+          await db.transaction('rw', db.files, async () => {
+            await db.files.bulkDelete(filesToDrop(await heldFiles(), { conversationId: item.conversationId, size: item.file.size }));
+            await db.files.put({ ...item, updatedAt: Date.now() });
+          });
+          return true;
+        } catch {
+          // Most likely out of space. An older choice for this chat must not come back instead.
+          await db.files.delete(item.conversationId).catch(() => {});
+          return false;
+        }
+      },
+      removeFile: (conversationId) => db.files.delete(conversationId),
       destroy: () => db.delete(),
     };
   } catch {

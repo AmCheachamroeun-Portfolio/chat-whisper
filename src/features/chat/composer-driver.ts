@@ -1,5 +1,6 @@
+import { DELETED_PREVIEW } from '@/lib/constants';
 import type { Attachment, Message, MessageType, ReplyRef } from '@/types/models';
-import { previewText } from './model';
+import { storedPreview } from './model';
 
 export type SendableType = Exclude<MessageType, 'system'>;
 
@@ -28,10 +29,16 @@ export interface ComposerDriver {
   typing: { signal: () => void; stop: () => void };
   upload: (item: UploadItem, options: { signal: AbortSignal; onProgress: (fraction: number) => void }) => Promise<Attachment>;
   send: (message: OutgoingMessage) => Promise<void>;
+  /** Keeps a picked file on the device until it is sent or removed. Absent where nothing is stored. */
+  keptFile?: {
+    load: () => Promise<{ file: Blob; name: string; kind: 'image' | 'video' | 'file' } | null>;
+    /** null forgets it. */
+    keep: (item: { file: Blob; name: string; kind: 'image' | 'video' | 'file' } | null) => void;
+  };
   edit: (message: Message, text: string) => Promise<void>;
 }
 
 export const replyRefFor = (m: Message): ReplyRef => ({
   id: m.id, senderId: m.senderId, type: m.type === 'system' ? 'text' : m.type,
-  preview: previewText(m.type, m.text, m.attachment?.name),
+  preview: m.deletedAt ? DELETED_PREVIEW : storedPreview(m.type, m.text, m.attachment?.name),
 });

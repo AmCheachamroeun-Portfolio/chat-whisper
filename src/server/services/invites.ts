@@ -38,22 +38,24 @@ async function requireManager(uid: string, cid: string) {
   if (!canManageInvites(role)) throw forbidden('Only owners and admins can manage invite links.');
 }
 
+/**
+ * Only links that have not run out are read, so old ones can never crowd a live
+ * one out of the list. Revoking ends a link's time too, which removes it from here.
+ */
+const unexpired = (cid: string) => invitesOf(cid).where('expiresAt', '>', Timestamp.now()).orderBy('expiresAt', 'desc').limit(200);
+
 export async function listInvites(uid: string, cid: string): Promise<{ invites: GroupInvite[] }> {
   await requireManager(uid, cid);
-  const found = await invitesOf(cid).where('revoked', '==', false).limit(50).get();
+  const found = await unexpired(cid).get();
   return {
     invites: found.docs.filter((d) => isLive(d.data()))
-      .map((d) => view(d.id, d.data()!))
+      .map((d) => view(d.id, d.data()))
       .sort((a, b) => b.createdAt - a.createdAt),
   };
 }
 
 export async function createInvite(uid: string, cid: string, input: { days: number; maxUses: number | null }) {
   await requireManager(uid, cid);
-  const { invites } = await listInvites(uid, cid);
-  if (invites.length >= LIMITS.activeInvites) {
-    throw new ApiError(409, `A group can have ${LIMITS.activeInvites} active links. Revoke one first.`, 'too_many_invites');
-  }
   const secret = randomBytes(32).toString('base64url');
   const ref = invitesOf(cid).doc(hashOf(secret));
   const now = Date.now();
@@ -65,7 +67,14 @@ export async function createInvite(uid: string, cid: string, input: { days: numb
     uses: 0,
     revoked: false,
   };
-  await ref.create(record);
+  // Counted and written together, so two admins can't both take the last place.
+  await adminDb().runTransaction(async (tx) => {
+    const found = await tx.get(unexpired(cid));
+    if (found.docs.filter((d) => isLive(d.data())).length >= LIMITS.activeInvites) {
+      throw new ApiError(409, `A group can have ${LIMITS.activeInvites} active links. Revoke one first.`, 'too_many_invites');
+    }
+    tx.create(ref, record);
+  });
   return { code: `${cid}.${secret}`, invite: view(ref.id, record) };
 }
 
@@ -73,7 +82,7 @@ export async function revokeInvite(uid: string, cid: string, inviteId: string) {
   await requireManager(uid, cid);
   const ref = invitesOf(cid).doc(inviteId);
   if (!(await ref.get()).exists) throw notFound('That link no longer exists.');
-  await ref.update({ revoked: true });
+  await ref.update({ revoked: true, expiresAt: Timestamp.now() });
 }
 
 const split = (code: string) => {
@@ -84,7 +93,8 @@ const split = (code: string) => {
 /**
  * Checks a link for one person. A link stops working when it expires, is used up
  * or revoked, when its creator is no longer an owner or admin, for anyone who was
- * removed from the group, and between people who have blocked each other.
+ * removed from the group, and for anyone who has a block, either way, with the
+ * creator, the owner or an admin.
  */
 async function examine(uid: string, code: string, tx: FirebaseFirestore.Transaction) {
   const { cid, inviteId } = split(code);
@@ -99,8 +109,8 @@ async function examine(uid: string, code: string, tx: FirebaseFirestore.Transact
 
   const invite = inviteSnap!.data();
   if (!isLive(invite) || removedSnap!.exists) throw unusable();
-  const owners = await tx.get(ref.collection('members').where('role', '==', 'owner').limit(1));
-  const people = [...new Set([invite.createdBy as string, ...owners.docs.map((d) => d.id)])];
+  const managers = await tx.get(ref.collection('members').where('role', 'in', ['owner', 'admin']).limit(LIMITS.groupMembers));
+  const people = [...new Set([invite.createdBy as string, ...managers.docs.map((d) => d.id)])];
   const [creator, ...blocks] = await tx.getAll(
     ref.collection('members').doc(invite.createdBy),
     ...people.flatMap((id) => [blockRef(uid, id), blockRef(id, uid)]),
