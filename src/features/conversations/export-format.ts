@@ -63,23 +63,32 @@ export function toExport(
 
 const stamp = (iso: string) => new Date(iso).toLocaleString();
 
+/** Every character a text viewer may treat as the start of a new line. */
+const LINE_BREAK = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/;
+
+/**
+ * Names are chosen by people, so they are kept to one line: otherwise a name could
+ * add lines that read like someone else's message.
+ */
+const oneLine = (value: string) => value.split(LINE_BREAK).join(' ');
+
 export function asText(file: ExportFile): string {
   const lines = [
-    `ChatWhisper export: ${file.conversation}`,
+    `ChatWhisper export: ${oneLine(file.conversation)}`,
     `Exported ${stamp(file.exportedAt)}. ${file.messages.length} messages.`,
     ...(file.complete ? [] : ['Only the most recent history is included; older messages exist.']),
     '',
   ];
   for (const m of file.messages) {
     if (m.type === 'system') {
-      lines.push(`[${stamp(m.sentAt)}] — ${m.text}`);
+      lines.push(`[${stamp(m.sentAt)}] — ${oneLine(m.text)}`);
       continue;
     }
     const notes = [m.forwarded ? 'forwarded' : '', m.edited ? 'edited' : ''].filter(Boolean).join(', ');
-    lines.push(`[${stamp(m.sentAt)}] ${m.sender}${notes ? ` (${notes})` : ''}:`);
-    if (m.replyTo) lines.push(`    > ${m.replyTo.sender}: ${m.replyTo.preview}`);
-    if (m.attachment) lines.push(`    [attachment: ${m.attachment.name}]`);
-    if (m.text) lines.push(...m.text.split('\n').map((line) => `    ${line}`));
+    lines.push(`[${stamp(m.sentAt)}] ${oneLine(m.sender)}${notes ? ` (${notes})` : ''}:`);
+    if (m.replyTo) lines.push(`    > ${oneLine(m.replyTo.sender)}: ${oneLine(m.replyTo.preview)}`);
+    if (m.attachment) lines.push(`    [attachment: ${oneLine(m.attachment.name)}]`);
+    if (m.text) lines.push(...m.text.split(LINE_BREAK).map((line) => `    ${line}`));
   }
   return `${lines.join('\n')}\n`;
 }

@@ -9,11 +9,11 @@ import type { createGroupSchema, GroupAction } from '@/lib/validation/schemas';
 import type { GroupRole } from '@/types/models';
 import { ApiError, forbidden, notFound } from '../errors';
 import { adminDb } from '../firebase-admin';
-import { drainMirrorRepairs, syncMembership } from '../mirror';
+import { drainMirrorRepairs, queueMirrorRepair, syncMembership } from '../mirror';
 import { avatarUrlFor, releaseConversationMedia, releaseMedia } from './media';
 import {
-  advanceIfCaughtUp, blockRef, contactRef, conversationRef, newConversation, newMember, newReadState, notify, profileRef,
-  readStateRef, requiresRequest, userRef, writeSystemMessages,
+  advanceIfCaughtUp, blockRef, contactRef, conversationRef, newConversation, newMember, newReadState, notify, ownName,
+  profileRef, readStateRef, requiresRequest, userRef, writeSystemMessages,
 } from './shared';
 
 /**
@@ -45,7 +45,7 @@ const nameOf = async (uid: string) => ((await profileRef(uid).get()).data()?.dis
 export async function createGroup(uid: string, input: z.output<typeof createGroupSchema>) {
   const invitees = await resolveInvitees(uid, input.memberIds);
   if (!invitees.length) throw new ApiError(400, 'Add at least one other person.', 'invalid');
-  const actorName = await nameOf(uid);
+  const actorName = await ownName(uid);
   const ref = adminDb().collection('conversations').doc();
   const memberIds = [uid, ...invitees.map((i) => i.uid)];
 
@@ -166,6 +166,7 @@ export async function groupAction(uid: string, cid: string, action: GroupAction)
         ]);
         tx.update(ref, { memberIds: after, ...summary });
         removeUser(targetId!);
+        queueMirrorRepair(tx, cid, before);
         tx.set(removed(targetId!), { removedBy: uid, removedAt: Timestamp.now() });
         seenByActor(1);
         notify(tx, targetId!, { type: 'group_removed', ...group });
@@ -212,6 +213,7 @@ export async function groupAction(uid: string, cid: string, action: GroupAction)
           throw new ApiError(409, 'Transfer ownership before leaving.', 'owner_must_transfer');
         }
         removeUser(uid);
+        queueMirrorRepair(tx, cid, before);
         if (!after.length) {
           // Empty member list immediately revokes access; history is purged below.
           tx.update(ref, { memberIds: [] });

@@ -31,19 +31,27 @@ export async function deleteMessage(uid: string, cid: string, mid: string) {
         canModerateMessage(actorSnap!.data()?.role ?? 'member', sender.data()?.role ?? null);
       if (!allowed) throw forbidden('You can only delete your own messages.');
     }
+    const attached = message.attachment?.mediaId as string | undefined;
+    const fileRef = attached ? adminDb().collection('media').doc(attached) : null;
+    const owned = fileRef ? (await tx.get(fileRef)).data()?.conversationId === cid : false;
     tx.update(messageRef, {
       text: '', attachment: null, replyTo: null, reactions: {}, deletedAt: FieldValue.serverTimestamp(),
     });
+    // Refused from this moment, even if the removal below never runs: once the message
+    // is gone, nothing else would remember that its file still has to go.
+    if (owned) tx.update(fileRef!, { status: 'retiring' });
     const patch: Record<string, unknown> = {};
     if (conversation.lastMessage?.id === mid) patch['lastMessage.text'] = DELETED_PREVIEW;
     // A deleted message cannot stay pinned.
     const pins = (conversation.pins ?? []) as Array<{ messageId: string }>;
     if (pins.some((p) => p.messageId === mid)) patch.pins = pins.filter((p) => p.messageId !== mid);
     if (Object.keys(patch).length) tx.update(ref, patch);
-    return (message.attachment?.mediaId as string | undefined) ?? null;
+    return owned ? attached! : null;
   });
-  await scrubReplyPreviews(ref, mid);
-  if (mediaId) await releaseMedia(mediaId);
+  // Both are attempted: a failure in one must not skip the other.
+  const outcomes = await Promise.allSettled([scrubReplyPreviews(ref, mid), mediaId ? releaseMedia(mediaId) : null]);
+  const failure = outcomes.find((o) => o.status === 'rejected');
+  if (failure) throw failure.reason;
 }
 
 /** Replies carry a copy of the quoted words; those copies must go when the original does. */
@@ -88,9 +96,13 @@ export async function forwardMessage(uid: string, input: z.output<typeof forward
       let attachment = message.attachment;
       if (attachment) {
         const record = await tx.get(adminDb().collection('media').doc(attachment.mediaId));
-        if (record.data()?.conversationId !== input.sourceConversationId) throw notFound('That file is no longer available.');
+        const file = record.data();
+        // A file that is unfinished or being removed can't be passed on.
+        if (file?.conversationId !== input.sourceConversationId || file.status !== 'ready') {
+          throw notFound('That file is no longer available.');
+        }
         const copy = adminDb().collection('media').doc();
-        tx.create(copy, { ...record.data(), ownerId: uid, conversationId: target.conversationId });
+        tx.create(copy, { ...file, ownerId: uid, conversationId: target.conversationId });
         attachment = { ...attachment, mediaId: copy.id };
       }
       tx.create(messageRef, {

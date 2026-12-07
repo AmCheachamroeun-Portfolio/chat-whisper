@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('@/lib/firebase/client', () => ({ firebase: () => ({}) }));
 
 import { allConversations, extraIds } from '@/features/conversations/workspace';
+import { LIMITS } from '@/lib/constants';
 import { conversation } from './factories';
 
 const state = (pinned: boolean) => ({ pinned, muted: false, archived: false, markedUnread: false });
@@ -20,8 +21,10 @@ describe('conversations outside the loaded page', () => {
   });
 
   it('keeps the number of extra listeners bounded', () => {
-    const states = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`p${i}`, state(true)]));
-    expect(extraIds({ ...base, states })).toHaveLength(20);
+    const states = Object.fromEntries(Array.from({ length: LIMITS.pinnedChats + 10 }, (_, i) => [`p${i}`, state(true)]));
+    expect(extraIds({ ...base, states })).toHaveLength(LIMITS.pinnedChats);
+    expect(extraIds({ ...base, states, openId: 'ancient' })).toHaveLength(LIMITS.pinnedChats + 1);
+    expect(LIMITS.pinnedChats).toBeLessThanOrEqual(50);
   });
 
   it('merges without duplicates', () => {

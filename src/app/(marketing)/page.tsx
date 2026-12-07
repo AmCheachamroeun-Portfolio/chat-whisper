@@ -32,9 +32,9 @@ export default function LandingPage() {
     <div className="min-h-dvh">
       <a href="#content" className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-control focus:bg-surface focus:px-3 focus:py-2">Skip to content</a>
       <header className="pt-safe sticky top-0 z-30 px-3">
-        <div className="glass mx-auto mt-2.5 flex max-w-5xl items-center justify-between gap-3 rounded-full py-2 pr-2 pl-4">
+        <div className="glass mx-auto mt-2.5 flex max-w-5xl flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-[28px] py-2 pr-2 pl-4">
           <Link href="/" aria-label={`${APP_NAME} home`} className="rounded-control"><Logo className="[&>span]:max-[420px]:sr-only" /></Link>
-          <nav aria-label="Main" className="flex items-center gap-1 sm:gap-1.5">
+          <nav aria-label="Main" className="ml-auto flex flex-wrap items-center justify-end gap-1 sm:gap-1.5">
             <a href="#features" className="hidden h-9 items-center rounded-full px-3 text-[14px] font-medium text-muted hover:bg-hover hover:text-ink sm:flex">Features</a>
             <a href="#privacy" className="hidden h-9 items-center rounded-full px-3 text-[14px] font-medium text-muted hover:bg-hover hover:text-ink sm:flex">Privacy</a>
             <Link href="/sign-in" className={cn(buttonClass('ghost', 'sm'), '!rounded-full')}>Sign in</Link>

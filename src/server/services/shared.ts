@@ -1,10 +1,20 @@
 import 'server-only';
 import { FieldValue, Timestamp, type DocumentData, type DocumentReference, type Transaction } from 'firebase-admin/firestore';
 import type { NotificationType, SystemEvent, GroupRole } from '@/types/models';
+import { notFound } from '../errors';
 import { adminDb } from '../firebase-admin';
 
 export const conversationRef = (cid: string) => adminDb().collection('conversations').doc(cid);
 export const profileRef = (uid: string) => adminDb().collection('publicProfiles').doc(uid);
+/**
+ * The caller's display name. An account without a profile has no username others
+ * could recognise or look up, so it may not put itself into a group.
+ */
+export async function ownName(uid: string): Promise<string> {
+  const profile = (await profileRef(uid).get()).data();
+  if (!profile) throw notFound('Finish setting up your profile first.');
+  return profile.displayName as string;
+}
 /** The private account record, which holds the privacy preferences. */
 export const userRef = (uid: string) => adminDb().collection('users').doc(uid);
 export const contactRef = (owner: string, contact: string) =>

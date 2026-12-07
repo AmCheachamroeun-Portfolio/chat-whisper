@@ -8,7 +8,7 @@ import type { GroupRole } from '@/types/models';
 import { ApiError, forbidden, notFound } from '../errors';
 import { adminDb } from '../firebase-admin';
 import { drainMirrorRepairs, syncMembership } from '../mirror';
-import { blockRef, conversationRef, newMember, newReadState, profileRef, readStateRef, writeSystemMessages } from './shared';
+import { blockRef, conversationRef, newMember, newReadState, ownName, readStateRef, writeSystemMessages } from './shared';
 
 /**
  * Invite links. The secret in a link is never stored: its hash is the record's ID,
@@ -134,7 +134,7 @@ export async function previewInvite(uid: string, code: string): Promise<InvitePr
 }
 
 export async function joinByInvite(uid: string, code: string) {
-  const name = ((await profileRef(uid).get()).data()?.displayName as string) ?? 'Someone';
+  const name = await ownName(uid);
   const joined = await adminDb().runTransaction(async (tx) => {
     const found = await examine(uid, code, tx);
     if (found.member) return { cid: found.cid, before: null, after: null };

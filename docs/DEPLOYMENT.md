@@ -4,6 +4,19 @@ The repository owner has deployed the app to Vercel. These steps describe doing 
 
 If your Vercel project is connected to the GitHub repository, **pushing to the production branch deploys the site**.
 
+## Releasing the fixes from the 5 December 2026 testing pass
+
+They need **no new rules, indexes or environment variables** and change no stored data in a way an earlier version cannot read. How they go out depends on what is live:
+
+- **The completion release below is already fully deployed** (app and both rule files): only the app needs deploying.
+- **It is not:** these fixes sit on top of it, so follow its steps and include them.
+
+Before either: run `npm run check`, `npm run test:rules` and `npm run test:e2e:emulator`, and fix failures first. Neither of the last two has run on this version.
+
+After deploying, check with two or three test accounts: remove someone from a group and confirm they no longer see typing or presence there; delete a message with a file and confirm the file no longer opens; open the installed app or site offline and confirm it comes back by itself.
+
+**Rolling back:** promote the previous deployment in Vercel. Left-over `mirrorRepairs` records are understood by the earlier version, and files marked `retiring` stay refused.
+
 ## Releasing the 5 December 2026 completion release
 
 Type checked, linted (changed files) and built once without service credentials. **Not tested.**

@@ -120,9 +120,14 @@ export async function completeUpload(uid: string, mediaId: string) {
       height: asset.height ?? null,
       url: record.deliveryType === 'upload' ? asset.secure_url : null,
     });
-    await ref.update({
-      status: record.status, bytes: record.bytes, format: record.format,
-      width: record.width, height: record.height, url: record.url,
+    // Checking the file takes a while, and the record may have been set aside meanwhile.
+    await adminDb().runTransaction(async (tx) => {
+      const latest = (await tx.get(ref)).data();
+      if (!latest || latest.status === 'retiring') throw notFound('Upload not found.');
+      tx.update(ref, {
+        status: record.status, bytes: record.bytes, format: record.format,
+        width: record.width, height: record.height, url: record.url,
+      });
     });
   }
 

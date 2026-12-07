@@ -7,7 +7,7 @@ import { keepInvite } from '@/features/groups/pending-invite';
 import { disablePush } from '@/features/notifications/push';
 import { goOffline } from '@/features/presence/presence';
 import { databaseName } from '@/lib/indexeddb/db';
-import { auth, destroyFirestoreCache } from '@/lib/firebase/client';
+import { auth, avoidSavedCache, destroyFirestoreCache } from '@/lib/firebase/client';
 
 const OWNER_KEY = 'cw:cache-owner';
 
@@ -27,7 +27,10 @@ export async function claimCache(uid: string) {
   if (previous && previous !== uid) {
     keepInvite(null);
     await Dexie.delete(databaseName(previous)).catch(() => {});
-    await destroyFirestoreCache().catch(() => {});
+    const cleared = await destroyFirestoreCache().then(() => true, () => false);
+    // The other account's pages are still on disk, so leave them untouched and unread.
+    // The owner stays recorded, which makes the next visit try again.
+    if (!cleared) return avoidSavedCache();
   }
   storage.set(uid);
 }

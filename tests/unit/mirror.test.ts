@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const state = vi.hoisted(() => ({
   firestore: new Map<string, Record<string, unknown>>(),
   rtdb: new Map<string, unknown>(),
+  versions: new Map<string, number>(),
+  failing: new Set<string>(),
   failures: 0,
   writes: 0,
   beforeWrite: null as null | (() => void),
@@ -14,11 +16,16 @@ vi.mock('firebase-admin/firestore', () => ({
 }));
 
 vi.mock('@/server/firebase-admin', () => {
+  const version = (path: string) => state.versions.get(path) ?? 1;
   const doc = (path: string) => ({
     path,
-    get: async () => ({ data: () => state.firestore.get(path), exists: state.firestore.has(path) }),
-    set: async (data: Record<string, unknown>) => { state.firestore.set(path, data); },
-    delete: async () => { state.firestore.delete(path); },
+    get: async () => ({ data: () => state.firestore.get(path), exists: state.firestore.has(path), ref: doc(path), updateTime: version(path) }),
+    set: async (data: Record<string, unknown>) => { state.firestore.set(path, data); state.versions.set(path, version(path) + 1); },
+    // As in Firestore, a delete guarded by an old version is refused.
+    delete: async (guard?: { lastUpdateTime: number }) => {
+      if (guard && guard.lastUpdateTime !== version(path)) throw new Error('changed meanwhile');
+      state.firestore.delete(path);
+    },
   });
   return {
     adminDb: () => ({
@@ -27,7 +34,7 @@ vi.mock('@/server/firebase-admin', () => {
         limit: () => ({
           get: async () => ({
             docs: [...state.firestore.keys()].filter((k) => k.startsWith(`${name}/`)).map((path) => ({
-              id: path.split('/')[1]!, ref: doc(path), updateTime: undefined, data: () => state.firestore.get(path),
+              id: path.split('/')[1]!, ref: doc(path), data: () => state.firestore.get(path),
             })),
           }),
         }),
@@ -40,6 +47,7 @@ vi.mock('@/server/firebase-admin', () => {
           state.beforeWrite = null;
           interrupt?.();
           state.writes += 1;
+          if (Object.keys(updates).some((key) => [...state.failing].some((cid) => key.startsWith(`members/${cid}/`)))) throw new Error('refused');
           if (state.failures > 0) { state.failures -= 1; throw new Error('offline'); }
           for (const [key, value] of Object.entries(updates)) {
             if (value === null) state.rtdb.delete(key); else state.rtdb.set(key, value);
@@ -57,6 +65,8 @@ const canSee = (viewer: string, target: string) => state.rtdb.has(`access/${targ
 
 beforeEach(() => {
   state.firestore.clear();
+  state.versions.clear();
+  state.failing.clear();
   state.rtdb.clear();
   state.failures = 0;
   state.writes = 0;
@@ -112,5 +122,34 @@ describe('keeping presence access in step with membership', () => {
     await syncMembership('g1', ['a', 'b'], ['a', 'b', 'c']);
     expect(state.rtdb.has('members/g1/c')).toBe(false);
     expect(canSee('c', 'a')).toBe(false);
+  });
+
+  it('completes the other waiting records when one of them keeps failing', async () => {
+    setMembers('a');
+    state.firestore.set('conversations/g2', { memberIds: ['a'] });
+    state.rtdb.set('members/g2/x', true);
+    state.firestore.set('mirrorRepairs/g1', { uids: ['a', 'x'] });
+    state.firestore.set('mirrorRepairs/g2', { uids: ['a', 'x'] });
+    state.failing.add('g1');
+    await drainMirrorRepairs();
+    expect(state.rtdb.has('members/g2/x')).toBe(false);
+    expect(state.firestore.has('mirrorRepairs/g2')).toBe(false);
+    expect(state.firestore.has('mirrorRepairs/g1')).toBe(true);
+  });
+
+  it('keeps a record that gained a name while it was being worked on', async () => {
+    setMembers('a', 'b');
+    const note = { uids: ['a', 'b'] };
+    state.firestore.set('mirrorRepairs/g1', note);
+    state.beforeWrite = () => {
+      state.firestore.set('mirrorRepairs/g1', { uids: ['a', 'b', 'c'] });
+      state.versions.set('mirrorRepairs/g1', 7);
+    };
+    await drainMirrorRepairs();
+    expect(state.firestore.get('mirrorRepairs/g1')).toMatchObject({ uids: ['a', 'b', 'c'] });
+    state.rtdb.set('members/g1/c', true);
+    await drainMirrorRepairs();
+    expect(state.rtdb.has('members/g1/c')).toBe(false);
+    expect(state.firestore.has('mirrorRepairs/g1')).toBe(false);
   });
 });

@@ -23,7 +23,7 @@ export function ListFrame({ action, notice, query, onQuery, filter, onFilter, so
   children: ReactNode;
 }) {
   return (
-    <div className="panel flex h-full min-h-0 flex-col">
+    <section aria-label="Chat list" className="panel flex h-full min-h-0 flex-col">
       <div className="pt-safe shrink-0 px-3">
         <div className="flex h-15 items-center justify-between pl-1.5">
           <h1 className="text-[22px] font-bold">Chats</h1>
@@ -47,7 +47,7 @@ export function ListFrame({ action, notice, query, onQuery, filter, onFilter, so
         </div>
       </div>
       <nav aria-label="Conversations" className="scroll-area flex-1 px-1.5 py-1.5">{children}</nav>
-    </div>
+    </section>
   );
 }
 

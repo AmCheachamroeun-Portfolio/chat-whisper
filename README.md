@@ -10,24 +10,20 @@ It is **not end-to-end encrypted**. Data is encrypted in transit and stored with
 
 The live site is <https://chat-whisper-green.vercel.app/>.
 
-**The two 5 December 2026 releases (the feature release and the completion release that followed it) are not verified.** The completion release passes the type check and lint of the changed files, and one production build without service credentials succeeded (on Node 22; the project targets 24). Nothing in it was run against Firebase, Cloudinary or the emulators, no tests were written for it, and the existing tests were not run against it. This work did not deploy anything. The scenarios to cover are in [docs/TEST_PLAN.md](docs/TEST_PLAN.md).
-
-The table below was last checked on 2 December 2026 and describes the version **before** both releases.
+Last checked on 5 December 2026, after a testing and fix pass on top of the two releases of that day. **The fixes from that pass are not deployed.** The database rules and the messaging flows are still unverified: details in [docs/TEST_PLAN.md](docs/TEST_PLAN.md).
 
 | What | State |
 | --- | --- |
 | Firebase and Cloudinary configured, app deployed | Done by the owner |
-| Sign-up and sign-in on the live site | Checked by hand by the owner |
-| Lint, type check, production build (no service credentials) | Pass |
-| Unit tests | 166 pass |
-| Browser tests without any service | 47 pass, 17 skipped |
-| Browser tests with the sign-in (Auth) emulator | Passed before the latest changes; **not re-run since** |
-| Database rule tests, server service tests, messaging browser tests (including the newest rules for read receipts, pins and search visibility) | **Written, not run**: the Firestore and Realtime Database emulators could not be downloaded where this was built |
-| Continuous integration (GitHub Actions) | Added, **has not run yet**; it starts on your next push or pull request |
-| Messaging, groups, files, voice, presence against real services | **Not verified** |
-| Safari and Firefox | **Not tested** |
-
-Signed-in screens were also checked visually in Chrome against a private in-memory stand-in for the database. That shows how they look and respond, not that the real services work.
+| Sign-up and sign-in on the live site | Checked by hand by the owner, on an earlier version |
+| Lint, type check, production build without service credentials (Node 24) | Pass |
+| Unit tests | 286 pass |
+| Browser tests without any service (Chrome) | 56 pass, 18 skipped |
+| Sign-up, setup, public and demo browser tests with the sign-in (Auth) emulator (Chrome) | 58 pass, 10 skipped |
+| Database rule tests, server service tests and messaging browser tests | **Written, not run**: the Firestore and Realtime Database emulators could not be downloaded in the test environment |
+| Continuous integration (GitHub Actions) | Defined in the repository; its results on GitHub were not checked in this pass |
+| Messaging, groups, files, voice, presence and push against real services | **Not verified** |
+| Firefox, WebKit and real Safari | **Not tested** |
 
 Run `npm run test:rules` and `npm run test:e2e:emulator` before relying on the security rules or the messaging flows. Changes in this repository reach the live site only when you deploy them (see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)).
 
@@ -150,6 +146,8 @@ Owner maintenance scripts (run by hand with `node --env-file=.env.local …`; ea
 Continuous integration is defined in `.github/workflows/ci.yml` (lint, types, unit tests, build, browser tests, and the emulator tests) and `.github/dependabot.yml` (weekly dependency pull requests; routine updates are grouped, major ones are separate, and nothing merges by itself).
 
 Browser tests need a browser once: `npx playwright install chromium`, or set `PW_CHANNEL=chrome` to use an installed Google Chrome. They build the app and serve it on port 3100.
+
+To run the public and demo tests in Firefox and WebKit too: `npx playwright install firefox webkit`, then `PW_ALL_BROWSERS=1 npx playwright test public.spec.ts demo.spec.ts --project=firefox --project=webkit --project=webkit-phone`. Playwright's WebKit is not Safari, so it does not replace trying a real iPhone and Mac.
 
 Some browser tests skip themselves when what they need is not available, and the report shows them as skipped. A skipped test has verified nothing.
 

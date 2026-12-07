@@ -22,6 +22,15 @@ test.describe('landing page', () => {
     });
   }
 
+  for (const path of ['/', '/privacy', '/terms']) {
+    test(`keeps ${path} usable with text at double size on a small phone`, async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 640 });
+      await page.goto(path);
+      await page.addStyleTag({ content: 'html { font-size: 200% !important }' });
+      await expectNoHorizontalOverflow(page);
+    });
+  }
+
   test('follows the system theme and a saved choice', async ({ page }) => {
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.goto('/');
@@ -73,6 +82,29 @@ test.describe('platform behaviour', () => {
       expect(response.status(), response.url()).toBe(401);
       expect(response.headers()['cache-control']).toContain('no-store');
     }
+  });
+
+  test('explains being offline, keeps no private responses, and comes back', async ({ page, context, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Only Chromium lets the test take a service worker offline.');
+    await page.goto('/');
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.reload();
+    await page.waitForLoadState('networkidle');
+    const cached = await page.evaluate(async () => {
+      const paths: string[] = [];
+      for (const name of await caches.keys()) {
+        for (const request of await (await caches.open(name)).keys()) paths.push(new URL(request.url).pathname);
+      }
+      return paths;
+    });
+    expect(cached).toContain('/offline.html');
+    expect(cached.filter((path) => path === '/' || path.startsWith('/api/') || path.startsWith('/chats'))).toEqual([]);
+
+    await context.setOffline(true);
+    await page.goto('/chats');
+    await expect(page.getByText('You’re offline')).toBeVisible();
+    await context.setOffline(false);
+    await expect(page.getByText('You’re offline')).toBeHidden({ timeout: 15_000 });
   });
 
   test('shows a helpful page for unknown addresses', async ({ page }) => {

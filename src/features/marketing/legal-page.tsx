@@ -26,7 +26,7 @@ export function Section({ title, children }: { title: string; children: ReactNod
 export function LegalPage({ title, intro, children }: { title: string; intro: string; children: ReactNode }) {
   return (
     <div className="min-h-dvh px-3 pt-safe pb-safe">
-      <header className="mx-auto flex max-w-2xl items-center justify-between gap-3 px-3 py-4">
+      <header className="mx-auto flex max-w-2xl flex-wrap items-center justify-between gap-3 px-3 py-4">
         <Link href="/" aria-label={`${APP_NAME} home`} className="rounded-control"><Logo /></Link>
         <Link href="/chats" className={cn(buttonClass('secondary', 'sm'), '!rounded-full')}>Open the app</Link>
       </header>

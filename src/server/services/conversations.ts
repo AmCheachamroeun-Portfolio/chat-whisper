@@ -1,4 +1,5 @@
 import 'server-only';
+import type { QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import { directConversationId, SAVED_NAME, savedConversationId } from '@/lib/constants';
 import { ApiError, forbidden, notFound } from '../errors';
 import { adminDb, adminRtdb } from '../firebase-admin';
@@ -60,20 +61,34 @@ export async function openSavedConversation(uid: string) {
   return { conversationId: cid };
 }
 
+const BLOCK_PAGE = 500;
+
+/** Everyone this person has blocked. A partial list would make real blocks look left over. */
+async function blockedBy(uid: string): Promise<Set<string>> {
+  const ids = new Set<string>();
+  let last: QueryDocumentSnapshot | undefined;
+  for (;;) {
+    const list = userRef(uid).collection('blockedUsers');
+    const page = await (last ? list.startAfter(last) : list).limit(BLOCK_PAGE).get();
+    page.docs.forEach((d) => ids.add(d.id));
+    if (page.size < BLOCK_PAGE) return ids;
+    last = page.docs.at(-1);
+  }
+}
+
 /**
  * Brings the Realtime Database mirror for the caller back in line with Firestore,
  * granting what is missing and revoking anything left over. Conversations that
  * already match are not rewritten.
  */
 export async function repairMirror(uid: string) {
-  const [conversations, blocks, mirroredBlocks] = await Promise.all([
+  const [conversations, blocked, mirroredBlocks] = await Promise.all([
     adminDb().collection('conversations').where('memberIds', 'array-contains', uid)
       .orderBy('lastActivityAt', 'desc').limit(100).get(),
-    adminDb().collection('users').doc(uid).collection('blockedUsers').limit(200).get(),
+    blockedBy(uid),
     adminRtdb().ref(`blocks/${uid}`).get(),
   ]);
 
-  const blocked = new Set(blocks.docs.map((b) => b.id));
   const blockUpdates: Record<string, true | null> = {};
   const mirrored = new Set(Object.keys(mirroredBlocks.val() ?? {}));
   for (const id of mirrored) if (!blocked.has(id)) blockUpdates[`blocks/${uid}/${id}`] = null;

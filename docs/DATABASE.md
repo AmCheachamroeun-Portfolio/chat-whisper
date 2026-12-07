@@ -28,9 +28,9 @@ Types: `src/types/models.ts`. Rules: `firestore.rules`, `database.rules.json`. "
 | `pushDevices/{uid}` | devices (up to 5): installation ID and time | Server | Server |
 | `pushTokens/{hash}` | uid: which account a browser belongs to | Server | Server |
 | `pushSent/{cid_mid}` | expiresAt: a message is announced once | Server | Server |
-| `media/{id}` | ownerId, purpose, kind, conversationId, publicId, resourceType, deliveryType, name, mime, bytes, format, width, height, url, status (`pending`, `ready`, or `retiring` while the owner's clean-up script checks it), createdAt | Server | Server |
+| `media/{id}` | ownerId, purpose, kind, conversationId, publicId, resourceType, deliveryType, name, mime, bytes, format, width, height, url, status (`pending`, `ready`, or `retiring`: being removed, because its message was deleted or the owner's clean-up script is checking it), createdAt | Server | Server |
 | `rateLimits/{uid_action}` | windowStart, count, expiresAt | Server | Server |
-| `mirrorRepairs/{cid}` | uids, requestedAt | Server | Server (written only when a mirror update fails) |
+| `mirrorRepairs/{cid}` | uids, requestedAt | Server | Server (written with every change that removes access, and when a mirror update fails; deleted once the mirror is written) |
 
 Notification types: `group_added`, `group_removed`, `role_changed`, `ownership`, `request_accepted`. Message types: `text`, `image`, `video`, `file`, `voice`, `system`. System events now include `member_joined` (joined by invite link).
 

@@ -9,7 +9,7 @@ vi.mock('@/server/firebase-admin', async () => {
   const { fakeDb } = await import('../stubs/fake-admin-firestore');
   return { adminDb: () => fakeDb };
 });
-vi.mock('@/server/mirror', () => ({ syncMembership: vi.fn(), drainMirrorRepairs: vi.fn(), sameMembers: vi.fn() }));
+vi.mock('@/server/mirror', () => ({ syncMembership: vi.fn(), queueMirrorRepair: vi.fn(), drainMirrorRepairs: vi.fn(), sameMembers: vi.fn() }));
 vi.mock('@/server/services/media', () => ({ releaseMedia: vi.fn(), avatarUrlFor: vi.fn() }));
 
 import { syncMembership } from '@/server/mirror';

@@ -1,18 +1,43 @@
 # Test plan
 
-Nothing below has been run. This file covers the two 5 December 2026 releases: the completion release first, then the feature release before it.
+# Testing pass, 5 December 2026
+
+Run on Linux with Node 24.14.0, npm 11.9.0, Java 21 and Google Chrome, on the fixes described in [SECURITY.md](SECURITY.md#fixed-in-the-5-december-2026-testing-pass). No real Firebase or Cloudinary service was contacted.
+
+| Command | Result |
+| --- | --- |
+| `npm ci`, `npm run lint`, `npm run typecheck`, `npm run build` | Pass (55 pages built, without service credentials) |
+| `npm test` | 286 passed (32 files). Before the pass: 165 of 166, the failure being an out-of-date expectation |
+| `PW_CHANNEL=chrome npm run test:e2e` | 56 passed, 18 skipped (need emulators, or do not apply to the phone layout) |
+| Auth emulator only: `auth`, `setup`, `public` and `demo` browser tests | 58 passed, 10 skipped |
+| `npm run test:rules` | **Blocked**: the Firestore emulator could not be downloaded. 70 tests have never run |
+| `npm run test:e2e:emulator` | **Blocked** for the same reason |
+| Firefox and WebKit projects, real Safari, real phones | **Not run** |
+
+## Still to run on your computer
+
+1. `npm run test:rules` (downloads the emulators the first time; needs Java 21 or newer).
+2. `npm run test:e2e:emulator`
+3. `npx playwright install firefox webkit`, then `PW_ALL_BROWSERS=1 npx playwright test public.spec.ts demo.spec.ts --project=firefox --project=webkit --project=webkit-phone`
+
+For each failing test, decide whether the code or the expectation is wrong. Do not weaken a test just to pass.
+
+## Tests added
+
+- Unit: removal and repair of live access, file removal and clean-up (against stand-ins for Firestore and Cloudinary), invite links, contact requests, reports, push delivery rules, App Check, export and sharing, account switching on one device, the offline page.
+- Emulator (not yet run): conversation previews and quotations, receipts, preferences, contact requests and reports, server-only collections, typing and access after removal, files of deleted messages, invite links used simultaneously.
+- Browser: keyboard use of menus and dialogs, large text on small screens, the offline page and recovery.
+
+A ticked box below would mean someone has done that check. Unit tests now cover part of several of these in isolation; that does not replace the check.
 
 # Completion release
 
-The type check, lint of changed files and one production build without service credentials pass. The privacy, terms, sign-up, landing, privacy-settings, request, report and QR screens were looked at in Chrome with made-up data, which checks layout only. Unit, rule, service and browser tests were not run against this release, and no new tests were written.
+## First: the emulator tests
 
-## First: the existing tests
+- [ ] `npm run test:rules` and `npm run test:e2e:emulator` pass
+- [ ] Bundle sizes compared on your computer if they matter ([PERFORMANCE.md](PERFORMANCE.md))
 
-- [ ] `npm test`, `npm run test:rules`, `npm run test:e2e`, `npm run test:e2e:emulator`
-- [ ] Expect to review these: `tests/unit/api-security` (App Check was added to the request path), `local-store` (new `files` table), `outbox` (quotations are re-read, recovery re-announces), `profile-visibility`; emulator rule tests touching previews, replies, receipts, preferences and typing
-- [ ] `npm run build` on Node 24; compare bundle sizes
-
-## Rules (write emulator tests for these first)
+## Rules (many now have emulator tests, not yet run)
 
 - [ ] Conversation preview: honest text, long, multi-line and emoji text, file name, photo, video, voice are accepted; any other wording, sender or type is refused
 - [ ] Reply quotation: matching quote accepted; altered words, wrong sender or type, quoting a deleted message's words, a message from another conversation refused
@@ -85,8 +110,6 @@ The type check, lint of changed files and one production build without service c
 - [ ] `cleanup-uploads.mjs --unreferenced`: preview deletes nothing; referenced, forwarded, avatar and group-photo files survive `--delete`; interrupted run recovers
 
 # Feature release
-
-For each failing test, decide whether the code or the expectation is wrong. Do not weaken a test just to pass.
 
 ## Messages
 

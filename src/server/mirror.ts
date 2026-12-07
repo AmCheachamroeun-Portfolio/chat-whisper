@@ -1,5 +1,5 @@
 import 'server-only';
-import { FieldValue } from 'firebase-admin/firestore';
+import { FieldValue, type Transaction } from 'firebase-admin/firestore';
 import { adminDb, adminRtdb } from './firebase-admin';
 
 /**
@@ -61,6 +61,27 @@ export async function reconcileMembership(cid: string, touched: string[]): Promi
   throw new Error('Membership kept changing.');
 }
 
+const repairNote = (touched: string[]) => ({ uids: FieldValue.arrayUnion(...touched), requestedAt: FieldValue.serverTimestamp() });
+
+/**
+ * For changes that take access away. Records the mirror work in the same transaction
+ * as the membership change, so it is not forgotten if the request stops between the
+ * two writes. `syncMembership` removes the record once the mirror has been written.
+ */
+export function queueMirrorRepair(tx: Transaction, cid: string, touched: string[]) {
+  tx.set(repairs().doc(cid), repairNote(touched), { merge: true });
+}
+
+/** Writes the mirror, including anyone still named in a waiting record, then removes that record. */
+async function settle(cid: string, touched: string[]): Promise<void> {
+  const ref = repairs().doc(cid);
+  const note = await ref.get();
+  const queued = (note.data()?.uids as string[] | undefined) ?? [];
+  await reconcileMembership(cid, [...new Set([...touched, ...queued])]);
+  // Only remove the record if nothing was added to it while we worked.
+  if (note.exists) await ref.delete(note.updateTime ? { lastUpdateTime: note.updateTime } : undefined);
+}
+
 /**
  * Firestore is authoritative, so the request still succeeds if the mirror cannot be
  * written. The unfinished work is recorded and completed by a later request.
@@ -68,11 +89,11 @@ export async function reconcileMembership(cid: string, touched: string[]): Promi
 export async function syncMembership(cid: string, before: string[], after: string[]): Promise<void> {
   const touched = [...new Set([...before, ...after])];
   try {
-    await withRetry(() => reconcileMembership(cid, touched));
+    await withRetry(() => settle(cid, touched));
   } catch {
     console.error('[mirror] membership sync failed');
     await repairs().doc(cid)
-      .set({ uids: FieldValue.arrayUnion(...touched), requestedAt: FieldValue.serverTimestamp() }, { merge: true })
+      .set(repairNote(touched), { merge: true })
       .catch(() => console.error('[mirror] repair could not be queued'));
   }
 }
@@ -90,16 +111,15 @@ export async function drainMirrorRepairsOccasionally(now = Date.now()): Promise<
   await drainMirrorRepairs();
 }
 
-/** Completes mirror writes that failed earlier. Costs one read when there are none. Never throws. */
+/** Completes mirror writes that failed or were cut short. Costs one read when there are none. Never throws. */
 export async function drainMirrorRepairs(max = 5): Promise<void> {
+  const failed = () => console.error('[mirror] pending repair failed');
+  let waiting;
   try {
-    const pending = await repairs().limit(max).get();
-    for (const doc of pending.docs) {
-      await reconcileMembership(doc.id, (doc.data().uids as string[]) ?? []);
-      // Only remove the note if nothing was added to it while we worked.
-      await doc.ref.delete(doc.updateTime ? { lastUpdateTime: doc.updateTime } : undefined);
-    }
+    waiting = (await repairs().limit(max).get()).docs;
   } catch {
-    console.error('[mirror] pending repair failed');
+    return failed();
   }
+  // One record that cannot be completed must not hold back the others.
+  for (const doc of waiting) await settle(doc.id, []).catch(failed);
 }

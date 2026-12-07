@@ -28,6 +28,7 @@ let services: Services | null = null;
 let authInstance: Auth | null = null;
 
 let appCheck: AppCheck | null = null;
+let memoryOnly = false;
 
 function app(): FirebaseApp {
   if (!isFirebaseConfigured) throw new Error('Firebase is not configured. See docs/SETUP.md.');
@@ -68,7 +69,7 @@ export function auth(): Auth {
 
 function create(): Services {
   const firebaseApp = app();
-  const canPersist = typeof window !== 'undefined' && 'indexedDB' in window;
+  const canPersist = !memoryOnly && typeof window !== 'undefined' && 'indexedDB' in window;
   const db = initializeFirestore(firebaseApp, {
     // Firestore falls back to memory by itself if IndexedDB cannot be opened.
     localCache: canPersist
@@ -88,10 +89,19 @@ export function firebase(): Services {
   return services;
 }
 
+/** For the rest of this page's life, neither reads nor writes the cache saved on this device. */
+export function avoidSavedCache() {
+  memoryOnly = true;
+}
+
 /** Removes every cached Firestore document from this browser. Reload afterwards. */
 export async function destroyFirestoreCache(): Promise<void> {
   const { db } = firebase();
-  await terminate(db);
-  await clearIndexedDbPersistence(db);
-  services = null;
+  try {
+    await terminate(db);
+    await clearIndexedDbPersistence(db);
+  } finally {
+    // A closed database can't be used again, whether or not clearing worked.
+    services = null;
+  }
 }

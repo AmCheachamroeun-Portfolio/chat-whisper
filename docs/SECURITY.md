@@ -32,8 +32,11 @@
 | Others seeing when you read | Your read position is in a record only you can read; the shared receipt is written only while the rule sees read receipts switched on |
 | Pinning in someone else's conversation, or in a group without the role | Pins are written only by the server, which checks membership, lock state and (in groups) owner or admin |
 | Opening someone else's Saved Messages | It has one member, so the membership rule applies as for any conversation |
-| A removed member seeing typing or presence | The mirror is rebuilt from current membership on every change and any failure is queued for repair |
+| A removed member seeing typing or presence | The mirror is rebuilt from current membership on every change. A removal records the mirror work in the same transaction, and any failure stays queued for repair |
 | Reaching a photo preview through a shared link | Previews are served by the app after the same membership check as the full file, with no long-lived link |
+| Opening the file of a deleted message | The record is set aside (`retiring`) in the same transaction as the deletion, so no new link is issued even if the removal fails |
+| Joining or creating a group before finishing a profile | Server refuses |
+| A name forging lines in a text export | Names and file names are kept to one line; every line of a message is indented under its sender |
 | Attaching another person's file | Rules check the media record's owner, conversation, type and size |
 | Opening a file after leaving | Each new link requires current membership (issued links last 10 minutes) |
 | Guessing file IDs | "Missing" and "not yours" give the same answer |
@@ -85,9 +88,23 @@ Allowed: JPEG, PNG, WebP, GIF images (8 MB); a fixed list of document types (10 
 
 It caches build files, icons, wallpapers and a static offline page. It never stores pages, API responses, tokens, messages or attachments.
 
+## Fixed in the 5 December 2026 testing pass
+
+No critical or high severity problem in the app was confirmed. Not yet deployed. Each fix has a unit test; the matching emulator tests are written but have not run.
+
+| Severity | Problem | Fix |
+| --- | --- | --- |
+| Medium | If the server stopped between removing a member and updating the mirror, nothing remembered the work, so typing and presence stayed visible to them | The repair is queued in the removal, leave and account deletion transactions |
+| Medium | If clean-up was interrupted after a message was deleted, its file could still be opened | The file's record is set aside in the deletion transaction |
+| Low | Text exports could be given fake lines through line breaks in names | Line breaks are removed from names and file names |
+| Low | An account without a profile could create or join a group by calling the server directly | Both require a profile |
+| Low | One repair that kept failing could hold back the others; mirror repair read only 200 of a person's blocks | Repairs are completed one by one; all blocks are read |
+| Low | A file could be revived by finishing its upload during clean-up, or forwarded while unfinished; the clean-up script had a similar race | State is re-checked in a transaction; only `ready` files can be forwarded |
+| Low | If the previous account's cache could not be cleared at sign-in, it could still be read | That visit avoids the saved cache and tries again next time |
+
 ## Fixed in the 5 December 2026 completion review
 
-None of these fixes has a new test, and rule changes are untried against the emulator.
+Some of the server behaviour here gained unit tests in the testing pass above. The rule changes are still untried against the emulator.
 
 | Problem | Fix |
 | --- | --- |
@@ -143,7 +160,7 @@ node --env-file=.env.local scripts/cleanup-uploads.mjs --unreferenced           
 node --env-file=.env.local scripts/cleanup-uploads.mjs --unreferenced --delete   # remove what was listed
 ```
 
-For unreferenced uploads it checks messages, profile photos and group photos, marks a record `retiring` (refusing new uses), checks again, and keeps a file another record shares. The age cannot be set below 35 days, because an unsent message can wait on a device for 30. **It has not been run against a real project.** Take a Firestore export and read the preview first; a file removed from Cloudinary cannot be restored.
+For unreferenced uploads it checks messages, profile photos and group photos, marks a record `retiring` (refusing new uses), checks again, and keeps a file another record shares. Unfinished uploads are also set aside before removal, so one being completed at that moment is not removed. With `--unreferenced` it also picks up files of deleted messages whose removal was interrupted, once they are old enough. The age cannot be set below 35 days, because an unsent message can wait on a device for 30. **It has not been run against a real project.** Take a Firestore export and read the preview first; a file removed from Cloudinary cannot be restored.
 
 ## Secrets
 
@@ -165,13 +182,16 @@ Signing out deletes cached messages, drafts, the unsent queue, files waiting to 
 - A person who blocked you can still be in a group you join by invite link; only the link creator, the owner and admins are checked.
 - Blocking does not separate people inside groups they already share.
 - A stored reply quotation is not updated when the original is edited, and replies created before the new rules are deployed were never checked.
-- Presence and typing depend on a server-maintained mirror. A queued repair runs after a later server request, not on a timer, so stale access to those two signals (never messages) can last until then. Memberships left stale before this fix are repaired only when that conversation next changes or the browser asks for a presence repair.
+- Presence and typing depend on a server-maintained mirror. A queued repair runs after a later server request, not on a timer, so stale access to those two signals (never messages) can last until then. Memberships left stale before these fixes are repaired only when that conversation next changes or the browser asks for a presence repair.
+- When a deleted message's file is removed and Cloudinary refuses after the record is already gone, the stored file is left behind. No link to it can be issued, but it still uses storage.
+- A private file link that was already issued works until it expires (up to 10 minutes), even if the message is deleted meanwhile.
+- The 16 KB request limit is counted in characters, so a body in some scripts can be larger in bytes.
 
 ## Dependency warnings
 
 On 29 November 2026, `npm audit --omit=dev` reported 4 high-severity entries, all caused by one library: `@grpc/grpc-js` 1.9, which the Firebase web SDK pins for its Node build. The two advisories concern gRPC server and certificate features that this app does not call; the browser does not use gRPC, and server code uses a newer copy. Development tools report further warnings. Checked again on 30 November and 5 December 2026 with the same production result.
 
-On 5 December the full audit also listed development-only entries: `@firebase/rules-unit-testing` and `tar` (through `firebase-tools`), plus moderate warnings in the same tool chain. The `tar` fix needs version 8, outside what those tools accept, so it was not forced. A newer major of `firebase` (13) existed and `@firebase/firestore` still depended on the same gRPC line, so upgrading would not clear the warning. Re-check after updating `firebase`. Do not run `npm audit fix --force`: it would downgrade Firebase to an old major version.
+On 5 December the full audit also listed development-only entries: `@firebase/rules-unit-testing` and `tar` (through `firebase-tools`), plus moderate warnings in the same tool chain. The `tar` fix needs version 8, outside what those tools accept, so it was not forced. A newer major of `firebase` (13) existed and `@firebase/firestore` still depended on the same gRPC line, so upgrading would not clear the warning. In the testing pass the lock file moved `websocket-driver` from 0.8.2 to 0.8.3, clearing one high-severity warning; `npm audit` then listed 19 entries (13 moderate, 6 high), 4 of the high ones in production dependencies. Re-check after updating `firebase`. Do not run `npm audit fix --force`: it would downgrade Firebase to an old major version.
 
 ## Reporting
 

@@ -3,6 +3,9 @@
 import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
 import { useEffect } from 'react';
 import { create } from 'zustand';
+import { useSession } from '@/features/auth/session';
+import { loadDraft, saveDraft } from '@/features/chat/drafts';
+import { directConversationId, LIMITS } from '@/lib/constants';
 import { firebase } from '@/lib/firebase/client';
 import { api, ClientError } from '@/services/api';
 import { toast, toastError } from '@/stores/toast';
@@ -69,6 +72,18 @@ export async function requestAction<T = { ok: true }>(action: Action, userId: st
 export async function sendContactRequest(userId: string, note: string): Promise<boolean> {
   const result = await requestAction<{ status: 'sent' | 'connected' }>('send', userId, note);
   if (!result) return false;
-  toast(result.status === 'connected' ? 'You’re now connected' : 'Request sent');
+  if (result.status === 'sent') toast('Request sent');
+  else if (note && await keepAsDraft(userId, note)) toast('You’re now connected. Your message is saved as a draft in your chat with them.');
+  else toast('You’re now connected');
+  return true;
+}
+
+/** When no request was needed, nothing carries the note. It waits as a draft instead of being lost. */
+async function keepAsDraft(userId: string, note: string): Promise<boolean> {
+  const uid = useSession.getState().uid;
+  if (!uid) return false;
+  const cid = directConversationId(uid, userId);
+  const typed = (await loadDraft(cid)).trim();
+  saveDraft(cid, (typed ? `${typed}\n${note}` : note).slice(0, LIMITS.messageLength));
   return true;
 }

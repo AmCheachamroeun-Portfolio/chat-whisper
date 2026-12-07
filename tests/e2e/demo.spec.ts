@@ -85,6 +85,33 @@ test.describe('guest demo', () => {
     await expect(page.getByRole('searchbox', { name: 'Search this conversation' })).toBeFocused();
   });
 
+  test('opens, moves through and closes message actions from the keyboard', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'Touch users long-press the message instead.');
+    await page.goto('/demo');
+    await expect(page.getByRole('region', { name: 'Chat list' })).toBeVisible();
+    await page.getByRole('navigation', { name: 'Conversations' }).getByRole('link', { name: /Weekend hikers/ }).click();
+    const more = page.getByRole('button', { name: 'More actions' }).last();
+    await more.focus();
+    await page.keyboard.press('Enter');
+    const menu = page.getByRole('menu', { name: 'Message actions' });
+    const first = menu.getByRole('menuitem').first();
+    await expect(first).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(menu.getByRole('menuitem').nth(1)).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    await expect(more).toBeFocused();
+
+    await page.keyboard.press('Enter');
+    await menu.getByRole('menuitem', { name: 'Delete', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(more).toBeFocused();
+  });
+
   for (const [name, width, height] of [['a small phone', 320, 568], ['a phone on its side', 844, 390], ['a 200% zoomed window', 720, 450]] as const) {
     test(`fits ${name}`, async ({ page }) => {
       await page.setViewportSize({ width, height });

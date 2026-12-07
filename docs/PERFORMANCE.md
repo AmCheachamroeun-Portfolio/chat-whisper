@@ -38,14 +38,14 @@ C = conversations loaded, N = people in a group.
 | Each read-position update | 0 for others (it is private) | 1 for your position, plus 1 receipt write if read receipts are on, which every other viewer of the chat receives (about 1 read each) |
 | Edit | rules reads | 1–2 |
 | React | rules reads | 1 |
-| Delete | about 4–5 (server, including rate limit) + replies quoting it + 1 repair check where memberships change | 2–3 + one per quoting reply, plus file cleanup |
+| Delete | about 4–5 (server, including rate limit) + replies quoting it, + 1 if it has a file | 2–3 + one per quoting reply; with a file, 1 more plus file cleanup |
 | Any server request | 1 for rate limiting + the action's own | 1 for rate limiting + the action's own |
 | Upload a file | about 5 | about 4 |
 | Open a private file (new link) | 3 | 1 |
 | Show one photo preview in shared media | 3 | 1 (rate limit) |
 | Pin or unpin a message | about 4 | 2 |
 | Open Saved Messages for the first time | about 3 | about 5 |
-| Group change | members involved | members involved + system message + notifications |
+| Group change | members involved, + 1 for a repair record when someone leaves or is removed | members involved + system message + notifications; removal or leaving adds the repair record and its deletion |
 | Account deletion | grows with conversations and members | grows likewise |
 
 ### The main risk: busy groups
@@ -71,6 +71,22 @@ Opening the Photos tab in a conversation's details fetches up to 24 small previe
 
 Measured with Next's own route statistics on 2 December 2026. The additions (pins, Saved Messages, shared media pages, privacy settings) cost about 11 KB on the chat route.
 
+Measured the same way on 5 December 2026, before and after the testing pass (production build without service credentials, uncompressed):
+
+| Route | Before (ce459a4) | After |
+| --- | --- | --- |
+| `/chats/[conversationId]` | 1,713 KB | 1,714 KB |
+| `/chats` | 1,580 KB | 1,580 KB |
+| `/sign-in` | 1,557 KB | 1,557 KB |
+| `/demo` | 474 KB | 474 KB |
+| `/` | 468 KB | 468 KB |
+| All JavaScript | 2,134 KB | 2,127 KB |
+| CSS | 58 KB | 58 KB |
+
+The growth since 2 December comes from the two releases of 5 December. The first load of `/chats` is about 478 KB compressed, and the largest part is Firebase. No size optimisation was done, and no Lighthouse or device measurements were taken.
+
+The testing pass added a little Firestore work: each removal, departure or account deletion writes, reads and deletes one repair record per conversation, and mirror repair now reads all of a person's blocks (500 at a time) instead of the first 200.
+
 ### Added on 5 December 2026
 
 Estimates from the code, not measured. All of these are on request or off by default.
@@ -86,7 +102,7 @@ Estimates from the code, not measured. All of these are on request or off by def
 | Appearance syncing (opt-in) | one listener; one write after changes settle |
 | Invite links | a few reads and writes per create, preview or join |
 
-Listening is otherwise unchanged. Videos (up to 25 MB) use Cloudinary storage and download credits much faster than photos. Bundle sizes were **not re-measured** after this release; the messaging SDK is loaded only when push is used.
+Listening is otherwise unchanged. Videos (up to 25 MB) use Cloudinary storage and download credits much faster than photos. The messaging SDK is loaded only when push is used.
 
 ### Added in the 5 December 2026 completion release
 

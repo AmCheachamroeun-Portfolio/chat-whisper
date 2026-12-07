@@ -2,7 +2,7 @@
 
 ## Service worker
 
-`public/sw.js` (not in the graph; open it directly) caches only build files, artwork and `public/offline.html` with `offline.js`. **Never** pages, API responses or attachments. [[app · sw-version · route.ts|sw-version]] names the build. Updates wait for the person: [[features · pwa · pwa-client.tsx|pwa-client]], [[features · pwa · service-worker.ts|service-worker]], settings in [[features · pwa · app-settings.tsx|app-settings]].
+`public/sw.js` (not in the graph; open it directly) caches only build files, artwork and `public/offline.html` with `offline.js`. **Never** pages, API responses or attachments. [[app · sw-version · route.ts|sw-version]] names the build. The offline page asks the server before reloading, a limited number of times, because "online" can fire too early ([[tests · unit · offline-page.test.ts]]). Updates wait for the person: [[features · pwa · pwa-client.tsx|pwa-client]], [[features · pwa · service-worker.ts|service-worker]], settings in [[features · pwa · app-settings.tsx|app-settings]].
 
 ## Push (optional)
 

@@ -8,6 +8,8 @@ import {
 } from 'firebase/firestore';
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { storedPreview } from '@/features/chat/model';
+import type { MessageType } from '@/types/models';
 
 let env: RulesTestEnvironment;
 const CID = 'c1';
@@ -68,6 +70,79 @@ function send(db: Firestore, uid: string, id: string, extra: Record<string, unkn
 
 const messageRef = (db: Firestore, id = 'seed') => doc(db, 'conversations', CID, 'messages', id);
 
+const bypass = (work: (db: Firestore) => Promise<unknown>) =>
+  env.withSecurityRulesDisabled(async (c) => { await work(c.firestore() as unknown as Firestore); });
+
+/** Lets the same person send again at once, so rate limiting does not decide the result. */
+const rest = (uid: string) => bypass((db) => updateDoc(doc(db, 'conversations', CID, 'members', uid), { lastSentAt: zero }));
+
+const upload = (kind: string, extra: Record<string, unknown> = {}) => ({
+  ownerId: 'alice', conversationId: CID, status: 'ready', kind, name: 'a.bin', mime: 'application/octet-stream', bytes: 10, ...extra,
+});
+const attachmentFor = (mediaId: string) => ({
+  mediaId, name: 'a.bin', mime: 'application/octet-stream', size: 10, width: null, height: null, duration: null,
+});
+
+/** A send with a conversation summary chosen by the caller. */
+async function sendSummarised(id: string, extra: Record<string, unknown>, summary: Record<string, unknown>) {
+  await rest('alice');
+  const db = as('alice');
+  const batch = writeBatch(db);
+  batch.set(messageRef(db, id), message('alice', extra));
+  batch.update(doc(db, 'conversations', CID), { lastMessage: summary, lastActivityAt: serverTimestamp(), messageCount: increment(1) });
+  batch.update(doc(db, 'conversations', CID, 'members', 'alice'), { lastSentAt: serverTimestamp() });
+  return batch.commit();
+}
+const summary = (id: string, type: MessageType, text: string) => ({ id, senderId: 'alice', type, text });
+
+describe('conversation summaries', () => {
+  // The app builds the summary with storedPreview, so these also prove the app and the rules agree.
+  it.each([
+    ['a short message', 'See you at 6'],
+    ['a long message', 'a'.repeat(500)],
+    ['several lines', `first line\nsecond line\n${'more '.repeat(60)}`],
+    ['a long run of emoji', '😀'.repeat(200)],
+    ['emoji that straddle the cut', `a${'😀'.repeat(200)}`],
+  ])('accepts the app’s own summary of %s', async (_label, text) => {
+    await assertSucceeds(sendSummarised('m1', { text }, summary('m1', 'text', storedPreview('text', text))));
+  });
+
+  it.each(['image', 'video', 'voice', 'file'] as const)('accepts the app’s own summary of an uncaptioned %s', async (type) => {
+    await bypass((db) => setDoc(doc(db, 'media', 'f'), upload(type)));
+    await assertSucceeds(sendSummarised('m1', { type, text: '', attachment: attachmentFor('f') },
+      summary('m1', type, storedPreview(type, '', 'a.bin'))));
+  });
+
+  it('refuses words the message does not start with, or a cut short enough to change the meaning', async () => {
+    const text = `I will not be there tonight. ${'x'.repeat(300)}`;
+    for (const copy of ['Something else entirely', 'I will', text.slice(0, 141)]) {
+      await assertFails(sendSummarised('m1', { text }, summary('m1', 'text', copy)));
+    }
+    await assertFails(sendSummarised('m1', { text: 'hello' }, summary('m1', 'text', 'Photo')));
+  });
+
+  it('refuses a wrong sender, type or extra field', async () => {
+    const honest = summary('m1', 'text', 'hello');
+    await assertFails(sendSummarised('m1', {}, { ...honest, senderId: 'bob' }));
+    await assertFails(sendSummarised('m1', {}, { ...honest, type: 'image' }));
+    await assertFails(sendSummarised('m1', {}, { ...honest, note: 'x' }));
+    await assertSucceeds(sendSummarised('m1', {}, honest));
+  });
+
+  it('follows an edit by the sender only, with the new words', async () => {
+    const edit = (uid: string, copy: string) => {
+      const db = as(uid);
+      const batch = writeBatch(db);
+      batch.update(messageRef(db), { text: 'edited words', editedAt: serverTimestamp() });
+      batch.update(doc(db, 'conversations', CID), { lastMessage: { id: 'seed', senderId: 'bob', type: 'text', text: copy } });
+      return batch.commit();
+    };
+    await assertFails(edit('alice', 'edited words'));
+    await assertFails(edit('bob', 'different words'));
+    await assertSucceeds(edit('bob', 'edited words'));
+  });
+});
+
 describe('quoting messages', () => {
   const reply = (preview: string) => ({ replyTo: { id: 'seed', senderId: 'bob', type: 'text', preview } });
 
@@ -76,6 +151,19 @@ describe('quoting messages', () => {
       updateDoc(messageRef(c.firestore() as unknown as Firestore), { text: '', deletedAt: Timestamp.now() }));
     await assertFails(send(as('alice'), 'alice', 'm1', reply('hello')));
     await assertSucceeds(send(as('alice'), 'alice', 'm2', reply('Message deleted')));
+  });
+
+  it('refuses altered words, a wrong author or a wrong type', async () => {
+    const quote = { id: 'seed', senderId: 'bob', type: 'text', preview: 'hello' };
+    for (const change of [{ preview: 'goodbye' }, { senderId: 'alice' }, { type: 'image' }]) {
+      await assertFails(send(as('alice'), 'alice', 'm1', { replyTo: { ...quote, ...change } }));
+    }
+    await assertSucceeds(send(as('alice'), 'alice', 'm1', { replyTo: quote }));
+  });
+
+  it('cannot quote a message from another conversation', async () => {
+    await bypass((db) => setDoc(doc(db, 'conversations', 'c2', 'messages', 'elsewhere'), message('bob', { createdAt: Timestamp.now() })));
+    await assertFails(send(as('alice'), 'alice', 'm1', { replyTo: { id: 'elsewhere', senderId: 'bob', type: 'text', preview: 'hello' } }));
   });
 });
 
@@ -167,6 +255,16 @@ describe('sending messages', () => {
     await assertFails(send(as('alice'), 'alice', 'm1', attach('elsewhere')));
     await assertSucceeds(send(as('alice'), 'alice', 'm1', attach('mine')));
   });
+
+  it('refuses a file that is unfinished or being removed', async () => {
+    await bypass(async (db) => {
+      await setDoc(doc(db, 'media', 'waiting'), upload('file', { status: 'pending' }));
+      await setDoc(doc(db, 'media', 'going'), upload('file', { status: 'retiring' }));
+    });
+    for (const mediaId of ['waiting', 'going', 'missing']) {
+      await assertFails(send(as('alice'), 'alice', 'm1', { type: 'file', attachment: attachmentFor(mediaId) }));
+    }
+  });
 });
 
 describe('changing messages', () => {
@@ -254,10 +352,82 @@ describe('read receipts', () => {
     await assertSucceeds(setDoc(receipt('bob'), { lastReadAt: serverTimestamp() }));
   });
 
+  it('hides other people’s marks from someone who does not share their own', async () => {
+    const list = (uid: string) => getDocs(collection(as(uid), 'conversations', CID, 'receipts'));
+    await assertSucceeds(setDoc(receipt('alice'), { lastReadAt: serverTimestamp() }));
+    await assertSucceeds(setDoc(receipt('bob'), { lastReadAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(doc(as('bob'), 'users', 'bob'), { 'preferences.readReceipts': false }));
+    await assertFails(getDoc(receipt('bob', 'alice')));
+    await assertFails(list('bob'));
+    await assertSucceeds(getDoc(receipt('bob')));
+    await assertSucceeds(updateDoc(doc(as('bob'), 'users', 'bob'), { 'preferences.readReceipts': true }));
+    await assertSucceeds(getDoc(receipt('bob', 'alice')));
+    await assertSucceeds(list('bob'));
+  });
+
   it('can be removed by their owner only', async () => {
     await assertSucceeds(setDoc(receipt('bob'), { lastReadAt: serverTimestamp() }));
     await assertFails(deleteDoc(receipt('alice', 'bob')));
     await assertSucceeds(deleteDoc(receipt('bob')));
+  });
+});
+
+describe('preferences', () => {
+  const save = (key: string, value: unknown) => updateDoc(doc(as('alice'), 'users', 'alice'), { [`preferences.${key}`]: value });
+
+  it.each([
+    'showOnline', 'showLastSeen', 'readReceipts', 'showTyping', 'allowRequests', 'inAppAlerts',
+    'browserNotifications', 'messagePreviews', 'autoLoadImages', 'enterToSend',
+  ])('accepts only true or false for %s', async (key) => {
+    await assertSucceeds(save(key, false));
+    await assertSucceeds(save(key, true));
+    await assertFails(save(key, 'yes'));
+  });
+
+  it('accepts only the two choices for who can message', async () => {
+    await assertSucceeds(save('whoCanMessage', 'contacts'));
+    await assertSucceeds(save('whoCanMessage', 'everyone'));
+    await assertFails(save('whoCanMessage', 'nobody'));
+  });
+
+  it('still saves for an account created before the newer keys existed', async () => {
+    await bypass((db) => setDoc(doc(db, 'users', 'alice'), { email: 'alice@example.com', preferences: { showOnline: true } }));
+    await assertSucceeds(save('showLastSeen', false));
+  });
+});
+
+describe('contact requests, waiting periods and reports', () => {
+  beforeEach(() => bypass(async (db) => {
+    await setDoc(doc(db, 'contactRequests', 'alice_bob'), { from: 'alice', to: 'bob', participants: ['alice', 'bob'], note: '' });
+    await setDoc(doc(db, 'requestCooldowns', 'alice_bob'), { participants: ['alice', 'bob'] });
+    await setDoc(doc(db, 'reports', 'r1'), { reporterId: 'alice' });
+  }));
+  const named = (uid: string, about = uid) =>
+    getDocs(query(collection(as(uid), 'contactRequests'), where('participants', 'array-contains', about), limit(50)));
+
+  it('shows a request to the two people named and nobody else', async () => {
+    for (const uid of ['alice', 'bob']) {
+      await assertSucceeds(getDoc(doc(as(uid), 'contactRequests', 'alice_bob')));
+      await assertSucceeds(named(uid));
+    }
+    await assertFails(getDoc(doc(as('mallory'), 'contactRequests', 'alice_bob')));
+    await assertFails(named('mallory', 'alice'));
+    await assertFails(getDocs(collection(as('alice'), 'contactRequests')));
+  });
+
+  it('lets no browser write a request, even one of the people in it', async () => {
+    const ref = doc(as('alice'), 'contactRequests', 'alice_bob');
+    await assertFails(updateDoc(ref, { note: 'changed' }));
+    await assertFails(deleteDoc(ref));
+    await assertFails(setDoc(doc(as('alice'), 'contactRequests', 'alice_mallory'), { participants: ['alice', 'mallory'] }));
+  });
+
+  it('keeps waiting periods and reports closed, including to the people involved', async () => {
+    for (const path of ['requestCooldowns/alice_bob', 'reports/r1']) {
+      await assertFails(getDoc(doc(as('alice'), path)));
+      await assertFails(setDoc(doc(as('alice'), path), { a: 1 }));
+      await assertFails(deleteDoc(doc(as('alice'), path)));
+    }
   });
 });
 
@@ -287,7 +457,10 @@ describe('private data', () => {
   });
 
   it('closes server-only collections', async () => {
-    for (const path of ['usernames/alice', 'media/x', 'rateLimits/alice_profile']) {
+    for (const path of [
+      'usernames/alice', 'media/x', 'rateLimits/alice_profile', 'mirrorRepairs/c1',
+      'pushDevices/alice', 'pushTokens/h', 'pushSent/k',
+    ]) {
       await assertFails(getDoc(doc(as('alice'), path)));
       await assertFails(setDoc(doc(as('alice'), path), { a: 1 }));
     }
@@ -329,6 +502,24 @@ describe('Realtime Database', () => {
     await assertFails(rtdb('alice').ref('typing/c1/bob').set(Date.now()));
     await assertFails(rtdb('mallory').ref('typing/c1/mallory').set(Date.now()));
     await assertFails(rtdb('mallory').ref('typing/c1').once('value'));
+  });
+
+  it('stops typing writes when typing is hidden, but still lets the indicator be removed', async () => {
+    await admin({ 'members/c1/alice': true, 'typing/c1/alice': 1, 'prefs/alice/showTyping': false });
+    await assertFails(rtdb('alice').ref('typing/c1/alice').set(Date.now()));
+    await assertSucceeds(rtdb('alice').ref('typing/c1/alice').remove());
+    await assertSucceeds(rtdb('alice').ref('prefs/alice/showTyping').set(true));
+    await assertSucceeds(rtdb('alice').ref('typing/c1/alice').set(Date.now()));
+  });
+
+  it('ends typing and presence access once the mirror entry is gone', async () => {
+    await admin({ 'members/c1/cara': true, 'access/alice/cara/c1': true, 'status/alice/connections/x': true });
+    await assertSucceeds(rtdb('cara').ref('typing/c1').once('value'));
+    await assertSucceeds(rtdb('cara').ref('status/alice/connections').once('value'));
+    await admin({ 'members/c1/cara': null, 'access/alice/cara/c1': null });
+    await assertFails(rtdb('cara').ref('typing/c1').once('value'));
+    await assertFails(rtdb('cara').ref('typing/c1/cara').set(Date.now()));
+    await assertFails(rtdb('cara').ref('status/alice/connections').once('value'));
   });
 
   it('refuses client writes to the access mirror and other people’s status', async () => {

@@ -38,6 +38,6 @@ Full schema: [[docs · DATABASE]]. Threats and protections: [[docs · SECURITY]]
 
 ## Checks
 
-[[tests · emulator · rules.test.ts]] (rules), [[tests · emulator · services.test.ts]] (server services), [[tests · unit · api-security.test.ts]] (route wrapper and access checks), [[tests · unit · mirror.test.ts]], [[tests · unit · message-services.test.ts]], [[tests · unit · pins-and-saved.test.ts]], [[tests · unit · profile-visibility.test.ts]]
+[[tests · emulator · rules.test.ts]] (rules), [[tests · emulator · services.test.ts]] (server services), [[tests · unit · api-security.test.ts]] (route wrapper and access checks), [[tests · unit · mirror.test.ts]], [[tests · unit · message-services.test.ts]], [[tests · unit · pins-and-saved.test.ts]], [[tests · unit · profile-visibility.test.ts]], [[tests · unit · invites.test.ts]], [[tests · unit · contact-requests.test.ts]], [[tests · unit · reporting.test.ts]], [[tests · unit · app-check.test.ts]], [[tests · unit · push-delivery.test.ts]], [[tests · unit · export-and-sharing.test.ts]], [[tests · unit · account-isolation.test.ts]]
 
 Rule changes only take effect after you deploy them: [[docs · DEPLOYMENT]].

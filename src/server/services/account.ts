@@ -2,7 +2,7 @@ import 'server-only';
 import { FieldValue } from 'firebase-admin/firestore';
 import { successor } from '@/features/groups/permissions';
 import { adminAuth, adminDb, adminRtdb } from '../firebase-admin';
-import { drainMirrorRepairs, syncMembership, withRetry } from '../mirror';
+import { drainMirrorRepairs, queueMirrorRepair, syncMembership, withRetry } from '../mirror';
 import { releaseConversationMedia, releaseMedia } from './media';
 import { removeAllDevices } from './push';
 import { deleteReportsBy } from './reports';
@@ -59,6 +59,7 @@ export async function deleteAccount(uid: string) {
         const memberDocs = await tx.get(ref.collection('members'));
         tx.delete(ref.collection('members').doc(uid));
         tx.delete(ref.collection('receipts').doc(uid));
+        queueMirrorRepair(tx, ref.id, before);
         if (!after.length) {
           tx.update(ref, { memberIds: [] });
           return { before, after, purge: true };
