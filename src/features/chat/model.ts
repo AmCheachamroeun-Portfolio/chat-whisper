@@ -103,6 +103,16 @@ export function firstUnreadId(messages: Message[], lastReadAt: number, uid: stri
   return messages.find((m) => m.senderId !== uid && m.createdAt > lastReadAt)?.id ?? null;
 }
 
+/**
+ * Whether a conversation can be drawn yet. The list waits for this person's read position so it
+ * can open at the first unread message, but it must not wait for one that cannot arrive: when the
+ * position query failed, or the server answered and there is no record, the list opens without
+ * an anchor. Waiting forever would also hide messages that failed to send.
+ */
+export function readPositionSettled(status: { known: boolean; failed: boolean; synced: boolean }): boolean {
+  return status.known || status.failed || status.synced;
+}
+
 export function unreadCount(
   conversation: Pick<Conversation, 'messageCount' | 'lastMessage'>,
   readCount: number | undefined,

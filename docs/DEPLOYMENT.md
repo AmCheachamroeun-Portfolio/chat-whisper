@@ -4,6 +4,72 @@ The repository owner has deployed the app to Vercel. These steps describe doing 
 
 If your Vercel project is connected to the GitHub repository, **pushing to the production branch deploys the site**.
 
+## Releasing the 7 December 2026 fixes (read this first)
+
+Found while trying the app on `localhost` against a real Firebase project. **Most of what looked broken was the hosted Firebase project being behind the code**, not the code itself. In plain words: the app and the database's rules are two halves of one thing. If the rules online are older than the app, the database refuses writes the new app makes, and nothing on screen says why.
+
+**What the evidence shows.** The browser console printed `Read positions could not be loaded (permission-denied)` and messages stayed at "Not sent". The current app was run against each earlier version of `firestore.rules` in the Firebase emulator (the table is what the app does, per version of the rules):
+
+| What the app does | 29 Nov (`1510fb0`) | 2 Dec (`343a8c9`) | 2 Dec (`03a3249`) | 5 Dec (`b2666fa`) | 5 Dec (`ce459a4`, current) |
+| --- | --- | --- | --- | --- | --- |
+| List my chats, read messages, search people | works | works | works | works | works |
+| Read my read positions | **refused** | **refused** | works | works | works |
+| Send the first message | **refused** | **refused** | works | works | works |
+| Read contact requests | **refused** | **refused** | **refused** | **refused** | works |
+| Hide typing (Realtime Database) | **refused** | **refused** | **refused** | **refused** | works |
+
+Only the rules from 2 December or earlier refuse both the read positions and the first message, which is exactly what you saw. So the Firebase project is running rules from three or more versions ago. The same stale rules also refuse the contact-request list, so the app showed no requests. That cannot be confirmed from here (nothing in this repository can read your project), but nothing else fits: the same writes pass on the current rules, and a test that uses the server's own code to create the chat then sends from the browser passes too.
+
+**1. Deploy the rules and indexes from this repository.** This is the step that fixes "Not sent". One-time setup, then three deploys. Run them from the project folder.
+
+```
+npx firebase login
+npx firebase use chatwhisper-fa8f3
+npx firebase deploy --only firestore:rules
+npx firebase deploy --only firestore:indexes
+npx firebase deploy --only database
+```
+
+| Command | What it changes | What it does not touch |
+| --- | --- | --- |
+| `npx firebase login` | Signs the command line in to your Google account. | Nothing in the project. |
+| `npx firebase use chatwhisper-fa8f3` | Tells the command line which project to talk to (`.firebaserc` already says this, so it only confirms). | Nothing in the project. |
+| `npx firebase deploy --only firestore:rules` | Replaces the security rules that guard Firestore with the contents of `firestore.rules`. Takes effect within about a minute. | Stored data. Only what each signed-in person may read or write changes. |
+| `npx firebase deploy --only firestore:indexes` | Creates the indexes in `firestore.indexes.json` that are missing. Building takes a few minutes; the console shows **Building**, then **Enabled**. | Stored data. Your hand-made `publicProfiles` index is in the file, so it is kept. If the command offers to **delete** indexes that exist online but not in the file, answer **No**: this repository does not know about them. |
+| `npx firebase deploy --only database` | Replaces the Realtime Database rules (online and typing indicators) with `database.rules.json`. | Stored data. |
+
+Nothing here loosens a rule: the files are the repository's current rules, which the emulator tests check. Publish the rules and the app together (see the rollback note below): an older app build may still record read positions in a way the new rules no longer allow, so a live site still running an old build could lose its "seen" marks until it is redeployed. That combination was not tested.
+
+To see which indexes exist online without opening the console: `npx firebase firestore:indexes` (read-only). It prints what is live; compare it with `firestore.indexes.json`.
+
+**After deploying:** reload the app. Messages marked **Not sent** are kept on the device. Press **Retry** on them (not Discard) and they send. The red notice at the top of the app ("Some of your data can't be loaded") should be gone.
+
+**2. Check the hosted project matches** (Firebase console):
+
+| Where | What to look for |
+| --- | --- |
+| Firestore, **Rules** tab | The text contains `match /readStates/{cid}` inside `match /users/{userId}`, and the "last published" time is later than your last change to `firestore.rules`. If `readStates` is missing, the rules are old. |
+| Firestore, **Indexes**, Composite | Three rows, all **Enabled**: `conversations` (`memberIds` Array-contains, `lastActivityAt` Descending), `messages` (`type` Ascending, `createdAt` Descending), `publicProfiles` (`discoverable` Ascending, `username` Ascending). Query scope **Collection** for all three. |
+| Firestore, **Indexes**, Single field, Collection group | `members` field `uid`, Ascending and Descending, scope **Collection group** (used when an account is cleaned up on sign-in). |
+| Realtime Database, **Rules** tab | Contains `showTyping` under `prefs`. Without it, hiding typing cannot be saved. |
+
+**3. Existing accounts:** profiles made before the "Appear in search" setting have no `discoverable` field, and username search leaves them out. The server fills it in when the owner next signs in. For accounts that may not come back soon, run the migration yourself (nothing runs it automatically):
+
+```bash
+npm run migrate:profiles              # preview: counts only, changes nothing
+npm run migrate:profiles -- --apply   # fill in the missing values
+```
+
+It reads the admin credentials from `.env.local`. Only a missing value is filled in. A value already set, including `false`, is never changed. A missing value becomes `true`, as before the setting existed, except for people who limited new chats to contacts or turned contact requests off: they get `false` and stay out of search until they switch it on. Running it again changes nothing. Try it on a staging project first if you have one.
+
+**4. If something still does not load or send,** the app now says so: a notice at the top ("Some of your data can't be loaded"), and one console line starting `[ChatWhisper]` naming what failed, the error code and what to do. `permission-denied` means the rules online are older than the app (or the sign-in is out of date: sign out and in). `failed-precondition` means an index is missing or still building; the browser's own error text has a link that creates it.
+
+**Not a bug, do not "fix" it:** pressing **Add contact** only saves the person in *your* contacts, and does not notify them. Requests exist only for people who limit new chats to contacts. See [SECURITY.md](SECURITY.md) and [TEST_PLAN.md](TEST_PLAN.md).
+
+Before the release: `npm run check`, `npm run test:rules` and `npm run test:e2e:emulator`. The last two have never run on this version; one new emulator test covers the first message in a new chat.
+
+**Rolling back:** promote the previous deployment in Vercel. Do not roll back the rules on their own: the older rules reject the newer app's writes.
+
 ## Releasing the fixes from the 5 December 2026 testing pass
 
 They need **no new rules, indexes or environment variables** and change no stored data in a way an earlier version cannot read. How they go out depends on what is live:
@@ -27,6 +93,7 @@ Type checked, linted (changed files) and built once without service credentials.
 4. Review the differences in `firestore.rules` and `database.rules.json`. If any earlier release below was never deployed, this one includes its rules; deploy its indexes too.
 5. At a quiet moment, deploy the app and **immediately afterwards** the rules: `npx firebase deploy --only firestore:rules,firestore:indexes,database`. No index changed in this release.
 6. Optional: `node --env-file=.env.local scripts/migrate-read-positions.mjs` (preview), then with `--apply`.
+7. Recommended: `npm run migrate:profiles` (preview), then `npm run migrate:profiles -- --apply`, so older accounts appear in username search without having to sign in first (see step 3 above).
 
 Why the two must go out together:
 

@@ -16,6 +16,6 @@ Settings screen: [[features · settings · preference-settings.tsx|preference-se
 - "Sign out everywhere" revokes all tokens; other devices can keep access for up to an hour. There is no per-device list.
 
 - Your own read position is in `users/{uid}/readStates`, readable only by you. Older positions in the shared member record are moved by `migrateReadState` the first time a conversation is opened.
-- Existing profiles get `discoverable: true` once, when their owner next signs in ([[features · auth · auth-provider.tsx|auth-provider]]).
+- Profiles older than the setting have no `discoverable` and are left out of search. `settleProfileDefaults` in [[server · services · profiles.ts|profiles]] fills it in on the owner's next sign-in (`POST /api/profile/defaults`, called by [[features · auth · auth-provider.tsx|auth-provider]]), and the owner's script `npm run migrate:profiles` does it for everyone else. It fills only a missing value, in a transaction, and never changes `false`. The value is `true` as before, except `false` for people who limit chats to contacts or turned requests off (`legacyDiscoverable`).
 - Typing has its own switch, independent of the online setting.
-- Rule tests for all of this are in [[tests · emulator · rules.test.ts]] and have not been run yet.
+- Rule tests for all of this are in [[tests · emulator · rules.test.ts]] and [[tests · emulator · server-shape.test.ts]] (run with `npm run test:rules`; they pass).

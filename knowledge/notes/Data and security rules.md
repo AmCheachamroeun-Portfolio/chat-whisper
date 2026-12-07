@@ -36,6 +36,10 @@ Full schema: [[docs · DATABASE]]. Threats and protections: [[docs · SECURITY]]
 | `typing/{cid}` | Members of the conversation |
 | `members`, `access`, `blocks` | None; the server mirrors them ([[server · mirror.ts|mirror.ts]]) |
 
+## Deploy together with the app
+
+The rules and the server must agree on what a member record holds (`uid`, `role`, `joinedAt`, `lastSentAt`) and where read positions live (`users/{uid}/readStates`). [[tests · emulator · server-shape.test.ts]] runs the server's own code and then the browser's steps under the real rules. [[tests · unit · firebase-config.test.ts]] fails if the index file, the rules or the server drift apart. The hosted project is never changed by the repository: see [[Hosted Firebase checklist]].
+
 ## Checks
 
 [[tests · emulator · rules.test.ts]] (rules), [[tests · emulator · services.test.ts]] (server services), [[tests · unit · api-security.test.ts]] (route wrapper and access checks), [[tests · unit · mirror.test.ts]], [[tests · unit · message-services.test.ts]], [[tests · unit · pins-and-saved.test.ts]], [[tests · unit · profile-visibility.test.ts]], [[tests · unit · invites.test.ts]], [[tests · unit · contact-requests.test.ts]], [[tests · unit · reporting.test.ts]], [[tests · unit · app-check.test.ts]], [[tests · unit · push-delivery.test.ts]], [[tests · unit · export-and-sharing.test.ts]], [[tests · unit · account-isolation.test.ts]]

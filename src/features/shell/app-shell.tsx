@@ -29,6 +29,7 @@ import { ShortcutLayer } from '@/features/shortcuts/shortcut-layer';
 import { useViewportHeight } from '@/hooks/use-viewport-height';
 import { cn } from '@/utils/cn';
 import { ConnectionStatus } from './connection-status';
+import { SetupStatus } from './setup-status';
 
 const NAV: Array<{ href: string; label: string; icon: LucideIcon }> = [
   { href: '/chats', label: 'Chats', icon: MessageCircle },
@@ -129,6 +130,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="fixed inset-x-0 top-0 flex h-[var(--app-height,100dvh)] flex-col overflow-hidden">
         <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:top-3 focus:left-3 focus:z-50 focus:rounded-control focus:bg-surface focus:px-3 focus:py-2 focus:shadow-float">Skip to content</a>
         <ConnectionStatus online={online} />
+        <SetupStatus />
         <div className="flex min-h-0 flex-1 md:gap-2.5 md:p-2.5">
           {/* The rail sits above the panes so its tooltips are never covered. */}
           <nav aria-label="Main" className="glass relative z-30 hidden w-[4.25rem] shrink-0 flex-col items-center gap-2 rounded-panel py-3 md:flex">

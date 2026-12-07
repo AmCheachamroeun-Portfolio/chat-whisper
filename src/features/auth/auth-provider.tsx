@@ -10,6 +10,7 @@ import { toProfile } from '@/features/profile/profiles';
 import { DEFAULT_PREFERENCES } from '@/lib/constants';
 import { isFirebaseConfigured } from '@/lib/env/client';
 import { auth, firebase } from '@/lib/firebase/client';
+import { reportListenerFailure } from '@/lib/firebase/listener-errors';
 import { claimCache, purgeAndReload } from './sign-out';
 import { useSession } from './session';
 
@@ -60,16 +61,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             if (snapshot.exists()) {
               const profile = toProfile(user.uid, snapshot.data());
               useSession.setState({ status: 'ready', profile });
-              // Profiles made before the search setting existed are opted in once, as they were before.
+              // Profiles made before the search setting existed get it once. The server decides
+              // the value and only fills a missing one, so a choice made elsewhere is never undone.
               if (profile.discoverable === undefined && !snapshot.metadata.fromCache && !backfilling) {
                 backfilling = true;
-                api('/api/profile', { method: 'PATCH', body: { discoverable: true } }).catch(() => { backfilling = false; });
+                api('/api/profile/defaults', { method: 'POST' }).catch(() => { backfilling = false; });
               }
             }
             // A cache miss is not proof the profile does not exist.
             else if (!snapshot.metadata.fromCache) useSession.setState({ status: 'onboarding', profile: null });
           },
-          () => {},
+          (error) => { reportListenerFailure('your profile', error); },
         ),
         onSnapshot(
           doc(db, 'users', user.uid),
@@ -77,7 +79,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             if (!snapshot.exists()) return;
             useSession.setState({ preferences: { ...DEFAULT_PREFERENCES, ...snapshot.data().preferences }, preferencesLoaded: true });
           },
-          () => {},
+          (error) => { reportListenerFailure('your settings', error); },
         ),
       ];
     });

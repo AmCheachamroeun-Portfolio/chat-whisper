@@ -32,7 +32,7 @@ import { ForwardDialog } from './forward-dialog';
 import { MessageList } from './message-list';
 import { MessageSearch } from './message-search';
 import { PinnedBar } from './pinned-bar';
-import { firstUnreadId, isShownTo, mergeMessages } from './model';
+import { firstUnreadId, isShownTo, mergeMessages, readPositionSettled } from './model';
 import { clearJump, useJumpRequest } from './jump-request';
 import { discard, outboxMessage, retry, useOutbox } from './outbox';
 import { cachedMessages, hideMessages, markRead, setConversationState, setReaction } from './repository';
@@ -82,6 +82,8 @@ function Thread({ entry }: { entry: Entry }) {
   const members = useMembers(cid);
   const outbox = useOutbox((s) => s.items);
   const read = useWorkspace((s) => s.reads[cid]);
+  const readsFailed = useWorkspace((s) => s.readsFailed);
+  const readsSynced = useWorkspace((s) => s.readsSynced);
   const readCount = read?.readCount;
   const showReceipts = useSession((s) => s.preferences.readReceipts);
   const receipts = useReceipts(cid, showReceipts);
@@ -135,8 +137,8 @@ function Thread({ entry }: { entry: Entry }) {
   const profiles = useProfiles(senderIds);
   const me = members.find((m) => m.uid === uid);
 
-  if (!unreadFrom && read && !history.loading) {
-    setUnreadFrom({ id: firstUnreadId(messages, read.lastReadAt, uid, unread), since: read.lastReadAt });
+  if (!unreadFrom && !history.loading && readPositionSettled({ known: !!read, failed: readsFailed, synced: readsSynced })) {
+    setUnreadFrom({ id: read ? firstUnreadId(messages, read.lastReadAt, uid, unread) : null, since: read?.lastReadAt ?? 0 });
   }
 
   const pinnedIds = useMemo(() => conversation.pins.map((p) => p.messageId), [conversation.pins]);

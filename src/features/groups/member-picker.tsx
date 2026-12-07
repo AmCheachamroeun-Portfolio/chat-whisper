@@ -43,7 +43,7 @@ export function MemberPicker({ selected, onChange, exclude = [], max }: {
       <ul className="mt-2">
         {search.searching && <li className="flex justify-center py-5"><Spinner label="Searching" /></li>}
         {!search.searching && list.length === 0 && (
-          <li className="py-5 text-center text-[13.5px] text-faint">{search.active ? 'No one found with that username.' : 'Search by username to find people.'}</li>
+          <li className="py-5 text-center text-[13.5px] text-faint">{search.failed ? 'Search failed. Check your connection.' : search.active ? 'No one found with that username.' : 'Search by username to find people.'}</li>
         )}
         {list.map((p) => {
           const on = selected.includes(p.uid);

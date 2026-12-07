@@ -26,6 +26,7 @@ One Next.js app. The browser reads and does everyday writes directly against Fir
 | [[features · auth · auth-screens.tsx\|auth-screens]] | `GET /api/username` | [[app · api · username · route.ts\|route]] | [[server · services · profiles.ts\|profiles]] |
 | [[features · auth · auth-screens.tsx\|auth-screens]] | `POST /api/profile` | [[app · api · profile · route.ts\|route]] | [[server · services · profiles.ts\|profiles]] |
 | [[features · settings · profile-settings.tsx\|profile-settings]] | `PATCH /api/profile` | [[app · api · profile · route.ts\|route]] | [[server · services · profiles.ts\|profiles]] |
+| [[features · auth · auth-provider.tsx\|auth-provider]] | `POST /api/profile/defaults` | [[app · api · profile · defaults · route.ts\|route]] | [[server · services · profiles.ts\|profiles]] |
 | [[features · settings · account-settings.tsx\|account-settings]] | `DELETE /api/account` | [[app · api · account · route.ts\|route]] | [[server · services · account.ts\|account]] |
 | [[features · contacts · hooks.ts\|contacts hooks]] | `POST /api/blocks` | [[app · api · blocks · route.ts\|route]] | [[server · services · account.ts\|account]] |
 | [[features · contacts · hooks.ts\|contacts hooks]] | `POST /api/conversations/direct` | [[app · api · conversations · direct · route.ts\|route]] | [[server · services · conversations.ts\|conversations]] |

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useUid } from '@/features/auth/session';
 import { openRequestDialog } from '@/features/requests/store';
 import { firebase } from '@/lib/firebase/client';
+import { reportListenerFailure } from '@/lib/firebase/listener-errors';
 import { api, ClientError } from '@/services/api';
 import { toast, toastError } from '@/stores/toast';
 
@@ -13,7 +14,7 @@ function useIdSet(name: 'contacts' | 'blockedUsers') {
   const uid = useUid();
   const [ids, setIds] = useState<string[] | null>(null);
   useEffect(
-    () => onSnapshot(collection(firebase().db, 'users', uid, name), (s) => setIds(s.docs.map((d) => d.id)), () => setIds([])),
+    () => onSnapshot(collection(firebase().db, 'users', uid, name), (s) => setIds(s.docs.map((d) => d.id)), (error) => { reportListenerFailure(name === 'contacts' ? 'your contacts' : 'your blocked list', error); setIds([]); }),
     [uid, name],
   );
   return ids;

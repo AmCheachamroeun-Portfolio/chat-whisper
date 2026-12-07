@@ -22,6 +22,7 @@ If the links below look empty, generate the notes first: `node scripts/knowledge
 - [[Requests reporting and sharing]]: contact requests, reports, QR codes, legal pages, App Check
 - [[Search and storage]]: message search, offline queue, on-device data
 - [[Installable app and push]]: service worker, updates, notifications
+- [[Hosted Firebase checklist]]: what must be published in the Firebase console, and how to tell it is out of date
 - [[Guest demo]]: try the interface without an account
 
 ## Project documentation

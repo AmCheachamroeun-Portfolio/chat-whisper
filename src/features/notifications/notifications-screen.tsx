@@ -14,7 +14,7 @@ import { notificationText } from './text';
 
 export function NotificationsScreen() {
   const uid = useUid();
-  const { items, loaded } = useNotifications();
+  const { items, loaded, failed } = useNotifications();
   const profiles = useProfiles(items.map((n) => n.actorId));
   const unread = items.filter((n) => !n.read).map((n) => n.id);
 
@@ -25,7 +25,9 @@ export function NotificationsScreen() {
       </PageHeader>
       <div className="scroll-area flex-1">
         <div className="mx-auto max-w-xl px-3 py-3">
-          {!loaded ? <RowSkeletons count={4} /> : items.length === 0 ? (
+          {!loaded ? <RowSkeletons count={4} /> : failed ? (
+            <EmptyState icon={Bell} title="Notifications aren’t loading">We couldn’t read your notifications, so an empty list here would not be true. Check your connection and reload. If it keeps happening, the site’s Firebase rules may be out of date.</EmptyState>
+          ) : items.length === 0 ? (
             <EmptyState icon={Bell} title="Nothing new">Group invitations, role changes and accepted contact requests appear here. New messages show in your chats.</EmptyState>
           ) : (
             <ul className="rounded-[18px] border border-line bg-surface/85 p-1">

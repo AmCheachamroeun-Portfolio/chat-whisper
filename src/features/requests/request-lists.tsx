@@ -51,6 +51,7 @@ function Row({ request, otherId, profile, children }: {
 export function RequestLists() {
   const incoming = useRequests((s) => s.incoming);
   const outgoing = useRequests((s) => s.outgoing);
+  const failed = useRequests((s) => s.failed);
   const profiles = useProfiles([...incoming.map((r) => r.from), ...outgoing.map((r) => r.to)]);
   const section = (title: string, rows: React.ReactNode[]) => rows.length > 0 && (
     <section className="mt-6" aria-label={title}>
@@ -60,6 +61,11 @@ export function RequestLists() {
   );
   return (
     <>
+      {failed && (
+        <p role="alert" className="mx-3 mt-4 rounded-surface bg-hover px-3 py-2 text-[14px] text-danger">
+          Contact requests aren’t loading, so none are shown. Check your connection and reload. If it keeps happening, the site’s Firebase rules may be out of date.
+        </p>
+      )}
       {section('Requests', incoming.map((r) => (
         <Row key={r.from} request={r} otherId={r.from} profile={profiles[r.from]}>
           <AnswerButtons from={r.from} name={displayNameOf(profiles[r.from])} />

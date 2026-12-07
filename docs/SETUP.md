@@ -215,6 +215,8 @@ Optional: to delete old records automatically, add Firestore **TTL policies** on
 | "Connect Firebase to continue" | A `NEXT_PUBLIC_FIREBASE_*` value is missing or still a placeholder. Restart after editing. |
 | "This feature is not configured on the server yet" | An Admin or Cloudinary variable is missing. The server log names it. |
 | "Couldn't load your chats" | Rules or indexes not deployed, or indexes still building. |
+| Search says "isn't working right now" | A database index is missing or still building. The browser console has a `[ChatWhisper]` line and a link to create it; or deploy `firestore.indexes.json`. |
+| Pressing Send does nothing, or the chat keeps loading | The hosted Firestore rules are older than the app. Deploy them (`npx firebase deploy --only firestore:rules`); the console shows `permission-denied`, and a notice at the top of the app says some data can't be loaded. |
 | Google sign-in fails | Domain not authorized, or provider not enabled. |
 | Online or typing status never appears | Realtime Database rules not deployed, or wrong database URL. |
 | PDFs will not open | Step 12, PDF and ZIP setting. |

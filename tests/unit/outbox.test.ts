@@ -17,6 +17,8 @@ beforeEach(async () => {
   repository.commitMessage.mockResolvedValue(undefined);
   repository.messageExists.mockResolvedValue(false);
   repository.currentQuote.mockResolvedValue(null);
+  // A refused message is logged on purpose; keep that out of the test output.
+  vi.spyOn(console, 'error').mockImplementation(() => {});
   // Node has no IndexedDB, so this exercises the in-memory fallback.
   await startOutbox('alice', () => true);
 });

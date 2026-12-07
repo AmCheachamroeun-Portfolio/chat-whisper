@@ -12,7 +12,7 @@ import { useRequests } from '@/features/requests/store';
 import type { PublicProfile } from '@/types/models';
 import { useContacts, usePersonActions } from './hooks';
 import { PersonRow } from './person-row';
-import { usePeopleSearch } from './use-people-search';
+import { emptySearchMessage, usePeopleSearch } from './use-people-search';
 
 export function ContactsScreen() {
   const [term, setTerm] = useState('');
@@ -29,6 +29,8 @@ export function ContactsScreen() {
     .sort((a, b) => a.displayName.localeCompare(b.displayName));
   const others = search.people.filter((p) => !contacts?.includes(p.uid));
   const recent = recentIds.flatMap((id) => profiles[id] ?? []);
+  const empty = emptySearchMessage(needle, search.failed);
+  const searchFailed = search.active && !search.searching && search.failed;
 
   const row = (p: PublicProfile) => {
     const saved = contacts?.includes(p.uid);
@@ -69,8 +71,11 @@ export function ContactsScreen() {
               {!needle && !waiting && mine.length === 0 && recent.length === 0 && (
                 <EmptyState icon={Users} title="Find your people">Search by username to add contacts or start a conversation.</EmptyState>
               )}
+              {searchFailed && mine.length > 0 && (
+                <p role="alert" className="mt-4 px-3 text-[13.5px] text-danger">People search isn’t working right now. Check your connection and try again.</p>
+              )}
               {needle && !search.searching && mine.length === 0 && others.length === 0 && (
-                <EmptyState title="No matches">{needle.length < 2 ? 'Type at least two characters.' : 'Usernames are matched from the beginning.'}</EmptyState>
+                <EmptyState title={empty.title}>{empty.body}</EmptyState>
               )}
             </>
           )}

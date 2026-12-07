@@ -44,8 +44,15 @@ Selecting several: [[features · chat · use-selection.ts|use-selection]], [[fea
 - Shared server helpers, system messages and notifications: [[server · services · shared.ts|shared.ts]]
 - Direct conversations get a fixed ID per pair of people: [[server · services · conversations.ts|conversations service]]
 
+## When sending seems to hang
+
+- The open chat decides where to put the "new messages" line from the person's read position. It waits for that only until the position is known, the lookup failed, or the server has answered: [[features · chat · model.ts|readPositionSettled]] in [[features · chat · chat-view.tsx|chat-view]]. Before 7 December 2026 a refused lookup left the spinner on for ever.
+- Read positions are listened to in [[features · conversations · workspace.ts|listenToReadStates]]. A refusal sets `readsFailed` and logs a `[ChatWhisper]` line naming the error code.
+- Every live read of a person's own data reports refusals the same way: [[lib · firebase · listener-errors.ts|listener-errors]] logs one line, records the failure, and [[features · shell · setup-status.tsx|setup-status]] shows a notice at the top. Contact requests and notifications show "aren't loading" instead of an empty list. Refusals while signing out are ignored.
+- A message the server refuses after the retries is marked failed and logged with its code: [[features · chat · outbox.ts|outbox]]. `permission-denied` there usually means the hosted rules are older than the app: [[Hosted Firebase checklist]].
+
 ## Tests
 
-[[tests · unit · outbox.test.ts]], [[tests · unit · messages.test.ts]], [[tests · unit · permissions.test.ts]], [[tests · unit · pins-and-saved.test.ts]], [[tests · e2e · messaging.spec.ts]]
+[[tests · unit · outbox.test.ts]], [[tests · unit · messages.test.ts]], [[tests · unit · permissions.test.ts]], [[tests · unit · pins-and-saved.test.ts]], [[tests · e2e · messaging.spec.ts]], [[tests · unit · read-position.test.ts]], [[tests · unit · send-rejection.test.ts]], [[tests · unit · listener-errors.test.ts]], [[tests · unit · live-lists-refused.test.ts]], [[tests · emulator · server-shape.test.ts]]
 
 Related: [[Data and security rules]], [[Media]], [[Presence and typing]], [[Guest demo]]

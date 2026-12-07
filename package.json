@@ -20,6 +20,7 @@
     "emulators": "firebase emulators:start --project demo-chatwhisper",
     "dev:emulator": "node scripts/with-emulator-env.mjs next dev",
     "seed": "node scripts/with-emulator-env.mjs tsx --conditions=react-server scripts/seed.ts",
+    "migrate:profiles": "tsx --env-file=.env.local --conditions=react-server scripts/migrate-profile-defaults.ts",
     "icons": "node scripts/generate-icons.mjs",
     "check": "npm run lint && npm run typecheck && npm test && npm run build"
   },

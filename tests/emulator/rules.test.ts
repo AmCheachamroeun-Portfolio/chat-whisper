@@ -267,6 +267,63 @@ describe('sending messages', () => {
   });
 });
 
+describe('the first message in a new conversation', () => {
+  // Shaped as the server creates a direct conversation: members hold no read position, and each
+  // person gets a private read-position record. Older rules demanded `readCount` on the member
+  // record, which refused this very batch; the same message sat unsent behind a spinner.
+  const DIRECT = 'd_alice_bob';
+
+  beforeEach(async () => {
+    await bypass(async (db) => {
+      await setDoc(doc(db, 'conversations', DIRECT), {
+        type: 'direct', memberIds: ['alice', 'bob'], participants: ['alice', 'bob'], createdBy: 'alice', name: '',
+        description: '', avatarUrl: null, avatarMediaId: null, locked: false, pins: [], messageCount: 0,
+        lastMessage: null, lastActivityAt: Timestamp.now(), createdAt: Timestamp.now(),
+      });
+      for (const uid of ['alice', 'bob']) {
+        await setDoc(doc(db, 'conversations', DIRECT, 'members', uid), { uid, role: 'member', joinedAt: zero, lastSentAt: zero });
+        await setDoc(doc(db, 'users', uid, 'readStates', DIRECT), { readCount: 0, lastReadAt: zero });
+      }
+    });
+  });
+
+  /** Mirrors `commitMessage` in src/features/chat/repository.ts, including its read-position write. */
+  const sendFirst = (db: Firestore, caughtUp: boolean | undefined) => {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'conversations', DIRECT, 'messages', 'first'), message('alice', { text: 'Hi' }));
+    batch.update(doc(db, 'conversations', DIRECT), {
+      lastMessage: { id: 'first', senderId: 'alice', type: 'text', text: 'Hi' },
+      lastActivityAt: serverTimestamp(), messageCount: increment(1),
+    });
+    batch.update(doc(db, 'conversations', DIRECT, 'members', 'alice'), { lastSentAt: serverTimestamp() });
+    if (caughtUp !== undefined) {
+      batch.set(
+        doc(db, 'users', 'alice', 'readStates', DIRECT),
+        { lastReadAt: serverTimestamp(), ...(caughtUp ? { readCount: increment(1) } : {}) },
+        { merge: true },
+      );
+    }
+    return batch.commit();
+  };
+
+  it('is accepted, and moves the sender’s read position with it', async () => {
+    await assertSucceeds(sendFirst(as('alice'), true));
+  });
+
+  it('is accepted when the read position has not loaded yet', async () => {
+    await assertSucceeds(sendFirst(as('alice'), undefined));
+  });
+
+  it('is accepted when the sender had unread messages, leaving the position where it was', async () => {
+    await assertSucceeds(sendFirst(as('alice'), false));
+  });
+
+  it('lets the sender load the read positions and the conversation list the chat waits for', async () => {
+    await assertSucceeds(getDocs(query(collection(as('alice'), 'users', 'alice', 'readStates'), limit(500))));
+    await assertSucceeds(getDocs(query(collection(as('alice'), 'conversations'), where('memberIds', 'array-contains', 'alice'))));
+  });
+});
+
 describe('changing messages', () => {
   it('lets only the sender edit, and nobody delete directly', async () => {
     const edit = { text: 'edited', editedAt: serverTimestamp() };

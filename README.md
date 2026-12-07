@@ -10,22 +10,23 @@ It is **not end-to-end encrypted**. Data is encrypted in transit and stored with
 
 The live site is <https://chat-whisper-green.vercel.app/>.
 
-Last checked on 5 December 2026, after a testing and fix pass on top of the two releases of that day. **The fixes from that pass are not deployed.** The database rules and the messaging flows are still unverified: details in [docs/TEST_PLAN.md](docs/TEST_PLAN.md).
+Last checked on 7 December 2026, after fixes for three problems found on a local copy running against a real Firebase project (see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#releasing-the-7-december-2026-fixes-read-this-first)). **Neither those fixes nor the 5 December ones are deployed, and the hosted Firebase rules must be deployed with them.** The database rules and the messaging flows are still unverified: details in [docs/TEST_PLAN.md](docs/TEST_PLAN.md).
 
 | What | State |
 | --- | --- |
 | Firebase and Cloudinary configured, app deployed | Done by the owner |
 | Sign-up and sign-in on the live site | Checked by hand by the owner, on an earlier version |
 | Lint, type check, production build without service credentials (Node 24) | Pass |
-| Unit tests | 286 pass |
+| Unit tests | 319 pass (Node 22) |
 | Browser tests without any service (Chrome) | 56 pass, 18 skipped |
 | Sign-up, setup, public and demo browser tests with the sign-in (Auth) emulator (Chrome) | 58 pass, 10 skipped |
-| Database rule tests, server service tests and messaging browser tests | **Written, not run**: the Firestore and Realtime Database emulators could not be downloaded in the test environment |
+| Database rule tests and server service tests (Firestore and Realtime Database emulators) | 102 pass (7 December, in a Linux virtual machine; earlier passes could not download the emulators) |
+| Messaging browser tests (`test:e2e:emulator`) | **Written, not run**: no browser could be downloaded in the test environment |
 | Continuous integration (GitHub Actions) | Defined in the repository; its results on GitHub were not checked in this pass |
 | Messaging, groups, files, voice, presence and push against real services | **Not verified** |
 | Firefox, WebKit and real Safari | **Not tested** |
 
-Run `npm run test:rules` and `npm run test:e2e:emulator` before relying on the security rules or the messaging flows. Changes in this repository reach the live site only when you deploy them (see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)).
+Run `npm run test:rules` and `npm run test:e2e:emulator` on your own computer before relying on the security rules or the messaging flows. Changes in this repository reach the live site only when you deploy them (see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)).
 
 ## Try it without an account
 
@@ -140,6 +141,7 @@ Owner maintenance scripts (run by hand with `node --env-file=.env.local …`; ea
 | `scripts/reports.mjs` | List, read, resolve and prune user reports |
 | `scripts/cleanup-uploads.mjs` | Find unfinished or unreferenced uploads |
 | `scripts/migrate-read-positions.mjs` | Move old read positions out of member records for accounts that never returned |
+| `scripts/migrate-profile-defaults.ts` (`npm run migrate:profiles`) | Fill in `discoverable` on profiles older than the search setting; preview first, `-- --apply` to write |
 
 ## Testing
 
@@ -189,6 +191,8 @@ Screenshots and a short video with fictional people are kept locally in `portfol
 - An invite waiting for sign-in is kept on that browser for two hours.
 - "Who can start a chat with you" applies to new chats and new group additions. It does not affect conversations that already exist, or invite links.
 - At most 100 pending requests are listed at once, and 50 can be waiting that you sent.
+- **Add contact is not a contact request.** It saves the person in your own contacts and does not tell them. A request is only needed when the other person limits new chats to contacts.
+- The app and the hosted Firebase rules must be deployed together. With older rules online, sending a message is refused by the database. The app now shows a notice at the top, marks the message **Not sent** and logs `permission-denied`, but it cannot fix the rules.
 - Turning read receipts off hides them in both directions. Old read positions are moved to a private place as conversations are opened and by a one-time clean-up when you sign in; accounts that never return keep them until the owner runs the migration script.
 - "Appear in search" hides you from username search only. People you share a conversation with, or who have your profile link or QR code, can still open your profile.
 

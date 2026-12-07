@@ -22,4 +22,9 @@ Background: [[docs · SECURITY]], [[docs · DATABASE]]. Added 5 December 2026; n
 - `/privacy` and `/terms` are drafts until `src/lib/legal.ts` is filled in: [[features · marketing · legal-page.tsx|legal-page]].
 - App Check is optional and off: [[server · app-check.ts|app-check]], [[lib · firebase · client.ts|client]].
 
+## Add contact versus request
+
+- **Add contact** only writes to your own contacts. The other person is not told. It is not a request.
+- A **request** (server only, `/api/requests`) is needed only when the other person allows chats from contacts only and you are not one of theirs. It then shows as waiting for you, and as an incoming request (badge on Contacts, no notification) for them. They can accept or decline, and you can cancel. Only an accepted request creates a notification, for the sender.
+
 Related: [[Privacy and visibility]], [[Data and security rules]]

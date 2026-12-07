@@ -120,9 +120,9 @@ export async function flush(): Promise<void> {
         if (sender !== uid) return;
         await store.removeOutbox(item.id);
         rejections.delete(item.id);
-      } catch {
+      } catch (error) {
         if (sender !== uid) return;
-        await recover(item);
+        await recover(item, error);
       }
       await publish();
       await pause(SPACING_MS);
@@ -139,7 +139,7 @@ export async function flush(): Promise<void> {
 }
 
 /** Decides what happens to a rejected message: delivered already, try again, or give up. */
-async function recover(item: OutboxItem) {
+async function recover(item: OutboxItem, error?: unknown) {
   const { conversationId: cid, replyTo } = item;
   // A retry of an already delivered ID is rejected by the rules: treat it as sent.
   if (await messageExists(cid, item.id)) {
@@ -161,6 +161,9 @@ async function recover(item: OutboxItem) {
     return pause(RETRY_DELAY_MS);
   }
   rejections.delete(item.id);
+  // The reason is only visible here: a refusal by the database rules is `permission-denied`.
+  const code = typeof (error as { code?: unknown } | undefined)?.code === 'string' ? (error as { code: string }).code : 'unknown';
+  console.error(`[ChatWhisper] A message was refused by the server (${code}). If this says permission-denied, the deployed firestore.rules may be older than this app.`);
   return store.putOutbox({ ...item, status: 'failed' });
 }
 

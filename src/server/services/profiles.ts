@@ -43,6 +43,34 @@ export async function createProfile(uid: string, email: string, input: z.output<
   });
 }
 
+/**
+ * Search visibility for a profile made before the "Appear in search" setting existed.
+ * Back then everyone could be found by username, so that stays the default, except for
+ * people who had already limited who can reach them: they are kept out of search.
+ */
+export function legacyDiscoverable(preferences: unknown): boolean {
+  const p = (preferences ?? {}) as { whoCanMessage?: unknown; allowRequests?: unknown };
+  return p.whoCanMessage !== 'contacts' && p.allowRequests !== false;
+}
+
+/**
+ * Gives an older profile the fields newer ones are created with. Only a missing value is
+ * filled in; a choice already made, including `discoverable: false`, is never touched.
+ * Safe to repeat: the sign-in check and the owner's migration script both use it.
+ */
+export async function settleProfileDefaults(uid: string): Promise<{ discoverable: boolean; changed: boolean }> {
+  const profileRef = col('publicProfiles').doc(uid);
+  return adminDb().runTransaction(async (tx) => {
+    const [profile, account] = await tx.getAll(profileRef, col('users').doc(uid));
+    if (!profile!.exists) throw notFound('Profile not found.');
+    const current: unknown = profile!.data()?.discoverable;
+    if (typeof current === 'boolean') return { discoverable: current, changed: false };
+    const discoverable = legacyDiscoverable(account!.data()?.preferences);
+    tx.update(profileRef, { discoverable });
+    return { discoverable, changed: true };
+  });
+}
+
 export async function updateProfile(uid: string, input: z.output<typeof updateProfileSchema>) {
   const profileRef = col('publicProfiles').doc(uid);
   const { avatarMediaId, username, bio, bioVisibility, ...rest } = input;

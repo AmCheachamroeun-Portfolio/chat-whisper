@@ -9,6 +9,7 @@ import { displayNameOf, useProfiles } from '@/features/profile/profiles';
 import { useUid } from '@/features/auth/session';
 import { LIMITS } from '@/lib/constants';
 import { firebase } from '@/lib/firebase/client';
+import { clearListenerFailure, reportListenerFailure, resetListenerFailures } from '@/lib/firebase/listener-errors';
 import type { Conversation, ConversationState, ReadState } from '@/types/models';
 
 const EMPTY_STATE: ConversationState = { pinned: false, muted: false, archived: false, markedUnread: false };
@@ -20,6 +21,8 @@ interface Workspace {
   reads: Record<string, ReadState>;
   /** True once the server has answered, so a missing record means "not migrated yet". */
   readsSynced: boolean;
+  /** True when the server refused or could not answer the read-position query, so no position will ever arrive. */
+  readsFailed: boolean;
   loaded: boolean;
   /** True once the server (not just the offline cache) has answered. */
   synced: boolean;
@@ -33,7 +36,7 @@ interface Workspace {
 }
 
 const initial: Workspace = {
-  conversations: [], states: {}, reads: {}, readsSynced: false, loaded: false, synced: false, error: false,
+  conversations: [], states: {}, reads: {}, readsSynced: false, readsFailed: false, loaded: false, synced: false, error: false,
   pageSize: LIMITS.conversationPage, extras: {}, missing: {}, openId: null,
 };
 
@@ -121,6 +124,32 @@ function useExtraConversations(uid: string) {
 }
 
 /**
+ * This person's own read positions. If the query is refused (for example by security rules
+ * that have not been deployed yet), that is recorded and logged instead of leaving screens
+ * waiting for a position that cannot arrive.
+ */
+export function listenToReadStates(uid: string): () => void {
+  return onSnapshot(
+    query(readStatesCol(uid), limit(500)),
+    (snapshot) => {
+      useWorkspace.setState((s) => ({
+        reads: Object.fromEntries(snapshot.docs.map((d) => [d.id, {
+          readCount: d.data().readCount ?? 0,
+          lastReadAt: d.data({ serverTimestamps: 'estimate' }).lastReadAt?.toMillis?.() ?? 0,
+        }])),
+        readsSynced: s.readsSynced || !snapshot.metadata.fromCache,
+        readsFailed: false,
+      }));
+      clearListenerFailure('read positions');
+    },
+    (error) => {
+      reportListenerFailure('read positions', error);
+      useWorkspace.setState({ readsFailed: true });
+    },
+  );
+}
+
+/**
  * Three listeners power the list: conversation summaries, this user's preferences
  * and this user's read positions, plus one per pinned or open conversation outside
  * the loaded page. No message listeners are attached here.
@@ -131,16 +160,22 @@ export function useWorkspaceSync(uid: string) {
   useReadStateMigration(uid);
 
   useEffect(() => {
-    const failed = () => useWorkspace.setState({ error: true, loaded: true });
+    const failed = (error: unknown) => {
+      reportListenerFailure('your chats', error);
+      useWorkspace.setState({ error: true, loaded: true });
+    };
     return onSnapshot(
       query(conversationsCol(), where('memberIds', 'array-contains', uid), orderBy('lastActivityAt', 'desc'), limit(pageSize)),
       { includeMetadataChanges: true },
-      (snapshot) => useWorkspace.setState((s) => ({
-        conversations: snapshot.docs.map(toConversation),
-        loaded: s.loaded || !snapshot.metadata.fromCache || !snapshot.empty || !navigator.onLine,
-        synced: s.synced || !snapshot.metadata.fromCache,
-        error: false,
-      })),
+      (snapshot) => {
+        clearListenerFailure('your chats');
+        useWorkspace.setState((s) => ({
+          conversations: snapshot.docs.map(toConversation),
+          loaded: s.loaded || !snapshot.metadata.fromCache || !snapshot.empty || !navigator.onLine,
+          synced: s.synced || !snapshot.metadata.fromCache,
+          error: false,
+        }));
+      },
       failed,
     );
   }, [uid, pageSize]);
@@ -155,18 +190,10 @@ export function useWorkspaceSync(uid: string) {
             return [d.id, { ...EMPTY_STATE, ...data, clearedAt: data.clearedAt?.toMillis?.() ?? null }];
           })),
         });
-      }, () => {}),
-      onSnapshot(query(readStatesCol(uid), limit(500)), (snapshot) => {
-        useWorkspace.setState((s) => ({
-          reads: Object.fromEntries(snapshot.docs.map((d) => [d.id, {
-            readCount: d.data().readCount ?? 0,
-            lastReadAt: d.data({ serverTimestamps: 'estimate' }).lastReadAt?.toMillis?.() ?? 0,
-          }])),
-          readsSynced: s.readsSynced || !snapshot.metadata.fromCache,
-        }));
-      }, () => {}),
+      }, (error) => { reportListenerFailure('chat settings', error); }),
+      listenToReadStates(uid),
     ];
-    return () => { stops.forEach((s) => s()); useWorkspace.setState(initial); };
+    return () => { stops.forEach((s) => s()); useWorkspace.setState(initial); resetListenerFailures(); };
   }, [uid]);
 }
 

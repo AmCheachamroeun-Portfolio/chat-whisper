@@ -1,5 +1,33 @@
 # Test plan
 
+# Testing pass, 7 December 2026
+
+Run in a Linux virtual machine on a copy of the project, with Node 22 (the project pins 24.x) and the Firebase emulators from your Mac's cache on Java 25. No real Firebase or Cloudinary service was contacted, so **the hosted project itself was not inspected**.
+
+| Command | Result |
+| --- | --- |
+| `npm run lint`, `npm run typecheck` | Pass |
+| `npm test` | 319 passed (38 files): 286 from before plus 33 new |
+| `npm run build` | Pass (55 pages) |
+| `npm run test:rules` (Firestore and Realtime Database emulators) | **102 passed (3 files)**: 70 rule and 19 service tests from before, 7 for the first message in a new chat, and 6 new ones that run the server's own code and then act as the signed-in browser (`server-shape.test.ts`) |
+| Same rules tests against the 2 December rules (`343a8c9`) | The two tests for "send the first message" and "see a waiting request" **fail**, as they should: this reproduces the reported symptoms |
+| `npm run test:e2e:emulator`, `npm run test:e2e` | **Not run**: the browser download is blocked here |
+
+New unit tests: people search, read position failure, a refused send, the Firebase configuration files agreeing with the server, a refused live list being reported (`listener-errors.test.ts`, `live-lists-refused.test.ts`), profiles older than the search setting (`profile-visibility.test.ts`; emulator: `server-shape.test.ts`, search across old and new profiles).
+
+## Manual checks for the three reported problems
+
+Do these with two accounts (A and B) after deploying the rules and indexes ([DEPLOYMENT.md](DEPLOYMENT.md)).
+
+- [ ] **Search.** A searches B's username: B appears. Block the network (browser developer tools, Offline) and search again: the message says search isn't working, and does **not** say "No matches".
+- [ ] **Add contact is not a request.** A presses Add contact on B: B is in A's contacts at once, B gets nothing. A can start a chat if B allows chats from everyone.
+- [ ] **Requests.** Set B's "who can start a chat" to contacts only. A (not in B's contacts) tries to start a chat: a request is sent and A sees it as waiting. B sees it in Contacts, with a badge on the Contacts button (sending a request creates no notification), and can accept or decline; A can cancel while it waits. After B accepts, A gets a notification and both can chat.
+- [ ] **Older accounts in search.** In the Firebase console, an older profile with no `discoverable` field (for example `ana`) does not appear in search. Run `npm run migrate:profiles` (preview) and check the counts, then `-- --apply`: `ana` now has `discoverable: true` and appears; a profile that already had `false` still has it and does not appear; running it again reports 0 missing. Signing in as an older account fills in the field the same way.
+- [ ] **First message.** A starts a new chat with B, types "Hi", presses Send: the message appears at once, the chat list shows it, B receives it live.
+- [ ] **Failure is visible.** Before deploying the rules: the red notice at the top says some data can't be loaded; contact requests and notifications say they aren't loading instead of showing an empty list; a sent message ends up **Not sent**, never a spinner that does not stop; the console shows `[ChatWhisper]` lines with the error code.
+- [ ] **Recovery.** After deploying the rules and reloading: the notice is gone, and **Retry** on the earlier **Not sent** messages sends them.
+- [ ] **Offline.** Turn the network off, send a message (it waits), turn it on: it sends by itself.
+
 # Testing pass, 5 December 2026
 
 Run on Linux with Node 24.14.0, npm 11.9.0, Java 21 and Google Chrome, on the fixes described in [SECURITY.md](SECURITY.md#fixed-in-the-5-december-2026-testing-pass). No real Firebase or Cloudinary service was contacted.
@@ -107,6 +135,7 @@ A ticked box below would mean someone has done that check. Unit tests now cover 
 
 ## Maintenance scripts (test project only)
 
+- [ ] `npm run migrate:profiles`: preview writes nothing; `-- --apply` fills in only missing `discoverable` values; `false` stays `false`; a second run reports 0 missing
 - [ ] `cleanup-uploads.mjs --unreferenced`: preview deletes nothing; referenced, forwarded, avatar and group-photo files survive `--delete`; interrupted run recovers
 
 # Feature release

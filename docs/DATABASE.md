@@ -48,6 +48,8 @@ All additions are optional fields or new collections, so existing data needs no 
 
 ### Queries and indexes
 
+If a query needs an index that is not built yet (or not created), Firestore refuses it with `failed-precondition`. The app now shows that as a failure ("search isn't working right now"), not as an empty result, and logs it. Deploy `firestore.indexes.json` with `npx firebase deploy --only firestore:indexes`; an index can take a few minutes to become **Enabled**.
+
 | Query | Index |
 | --- | --- |
 | My conversations: `memberIds` contains me, newest first, 40 per page | Composite `memberIds` + `lastActivityAt` |

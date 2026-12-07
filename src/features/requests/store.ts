@@ -7,6 +7,7 @@ import { useSession } from '@/features/auth/session';
 import { loadDraft, saveDraft } from '@/features/chat/drafts';
 import { directConversationId, LIMITS } from '@/lib/constants';
 import { firebase } from '@/lib/firebase/client';
+import { clearListenerFailure, reportListenerFailure } from '@/lib/firebase/listener-errors';
 import { api, ClientError } from '@/services/api';
 import { toast, toastError } from '@/stores/toast';
 import type { ContactRequest } from '@/types/models';
@@ -18,30 +19,41 @@ interface Requests {
   incoming: ContactRequest[];
   outgoing: ContactRequest[];
   loaded: boolean;
+  /** The list could not be read, so an empty list does not mean there are no requests. */
+  failed: boolean;
 }
 
-const empty: Requests = { incoming: [], outgoing: [], loaded: false };
+const empty: Requests = { incoming: [], outgoing: [], loaded: false, failed: false };
 
 export const useRequests = create<Requests>(() => empty);
 
 /** One bounded listener covers both directions; the badge and every screen share it. */
+export function listenToRequests(uid: string): () => void {
+  return onSnapshot(
+    query(collection(firebase().db, 'contactRequests'), where('participants', 'array-contains', uid), limit(LIMIT)),
+    (snapshot) => {
+      const all: ContactRequest[] = snapshot.docs.map((d) => {
+        const data = d.data({ serverTimestamps: 'estimate' });
+        return { from: data.from, to: data.to, note: data.note ?? '', createdAt: data.createdAt?.toMillis() ?? Date.now() };
+      }).sort((a, b) => b.createdAt - a.createdAt);
+      clearListenerFailure('contact requests');
+      useRequests.setState({
+        loaded: true,
+        failed: false,
+        incoming: all.filter((r) => r.to === uid),
+        outgoing: all.filter((r) => r.from === uid),
+      });
+    },
+    (error) => {
+      reportListenerFailure('contact requests', error);
+      useRequests.setState({ loaded: true, failed: true });
+    },
+  );
+}
+
 export function useRequestSync(uid: string) {
   useEffect(() => {
-    const stop = onSnapshot(
-      query(collection(firebase().db, 'contactRequests'), where('participants', 'array-contains', uid), limit(LIMIT)),
-      (snapshot) => {
-        const all: ContactRequest[] = snapshot.docs.map((d) => {
-          const data = d.data({ serverTimestamps: 'estimate' });
-          return { from: data.from, to: data.to, note: data.note ?? '', createdAt: data.createdAt?.toMillis() ?? Date.now() };
-        }).sort((a, b) => b.createdAt - a.createdAt);
-        useRequests.setState({
-          loaded: true,
-          incoming: all.filter((r) => r.to === uid),
-          outgoing: all.filter((r) => r.from === uid),
-        });
-      },
-      () => useRequests.setState({ loaded: true }),
-    );
+    const stop = listenToRequests(uid);
     return () => { stop(); useRequests.setState(empty); useRequestDialog.setState({ userId: null }); };
   }, [uid]);
 }

@@ -8,6 +8,7 @@ Background: [[docs · ARCHITECTURE]], [[Messaging]].
 - Older history, read in bounded steps on request: [[features · search · history.ts|history]], [[features · search · use-older-search.ts|use-older-search]]
 - Screens: [[features · chat · message-search.tsx|message-search]], [[features · search · global-search.tsx|global-search]]
 - No search service. The screen must keep saying how far it looked.
+- Searching people by username needs the `publicProfiles` index (`discoverable` + `username`). If the database refuses the query, the screen says search isn't working ([[features · contacts · use-people-search.ts|emptySearchMessage]]); it never says "No matches" for a failure. Test: [[tests · unit · people-search.test.ts]].
 
 ## On the device
 
