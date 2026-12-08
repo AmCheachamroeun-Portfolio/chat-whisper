@@ -155,7 +155,10 @@ export interface Message {
   failed?: boolean;
 }
 
-export type NotificationType = 'group_added' | 'group_removed' | 'role_changed' | 'ownership' | 'request_accepted';
+export type NotificationType = 'group_added' | 'group_removed' | 'role_changed' | 'ownership' | 'request_accepted' | 'request_received';
+
+/** How a received contact request ended, kept on its notification so the recipient can still read it. */
+export type RequestOutcome = 'accepted' | 'declined' | 'cancelled';
 
 /** A pending contact request, visible to the two people it names. */
 export interface ContactRequest {
@@ -173,4 +176,6 @@ export interface AppNotification {
   actorId: string;
   createdAt: number;
   read: boolean;
+  /** Only on `request_received`, once the request is no longer waiting. */
+  outcome?: RequestOutcome;
 }

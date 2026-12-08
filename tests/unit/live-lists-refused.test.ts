@@ -57,6 +57,17 @@ describe('notifications the database refuses to list', () => {
     expect(useSetupProblems.getState().failures).toEqual({ notifications: 'rules' });
   });
 
+  it('carry how a request ended, so the recipient can still read it', () => {
+    listenToNotifications('me');
+    fs.listeners[0]!.next(snapshot([
+      { type: 'request_received', conversationId: '', conversationName: '', actorId: 'a', read: true, outcome: 'cancelled', createdAt: { toMillis: () => 9 } },
+      { type: 'request_received', conversationId: '', conversationName: '', actorId: 'b', read: false, createdAt: { toMillis: () => 8 } },
+    ]));
+    const [ended, waiting] = useNotifications.getState().items;
+    expect(ended).toMatchObject({ type: 'request_received', outcome: 'cancelled', read: true });
+    expect(waiting!.outcome).toBeUndefined();
+  });
+
   it('are shown normally when they load', () => {
     listenToNotifications('me');
     fs.listeners[0]!.next(snapshot([{ type: 'request_accepted', conversationId: 'c', conversationName: '', actorId: 'a', read: false, createdAt: { toMillis: () => 9 } }]));

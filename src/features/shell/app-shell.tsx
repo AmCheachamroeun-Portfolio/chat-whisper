@@ -23,6 +23,7 @@ import { useAlerts } from '@/features/notifications/watcher';
 import { publishTypingChoice, startPresence, useConnected } from '@/features/presence/presence';
 import { ReportDialog } from '@/features/reports/report-dialog';
 import { RequestDialog } from '@/features/requests/request-dialog';
+import { useRequestAlerts } from '@/features/requests/alerts';
 import { useRequests, useRequestSync } from '@/features/requests/store';
 import { startAppearanceSync, useAppearanceSync } from '@/features/settings/appearance-sync';
 import { ShortcutLayer } from '@/features/shortcuts/shortcut-layer';
@@ -48,6 +49,7 @@ function useAppServices(uid: string) {
   useWorkspaceSync(uid);
   useNotificationSync(uid);
   useRequestSync(uid);
+  useRequestAlerts();
   useViewportHeight();
 
   useEffect(() => {

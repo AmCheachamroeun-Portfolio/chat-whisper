@@ -58,6 +58,8 @@ Read receipts are separate: when read receipts are on, opening or sending in a c
 
 Written only by the server. A request is also the way to reach someone who accepts chats from contacts only: its note becomes the first message on acceptance. One listener (requests naming you, at most 100) feeds the badge and every screen.
 
+**Saving a contact and sending a request are different actions.** Saving ("Add to contacts") is a private write to your own list; nobody is told. Sending a request notifies the other person (a `request_received` notification, the Contacts badge, and a toast if they are in the app), who can accept or decline from their notifications, their Contacts page or your profile. Accepting makes both people contacts marked `connected`. Declining or cancelling closes the request; the person who received it keeps a note of how it ended. A refusal is not shown to the sender. `src/features/requests/relation.ts` holds the rules that decide which status and actions a profile or list row shows.
+
 ## Reports
 
 The server copies only the reported message or public profile into a collection no browser can read. Review is a command-line script (`scripts/reports.mjs`); there is no admin screen.

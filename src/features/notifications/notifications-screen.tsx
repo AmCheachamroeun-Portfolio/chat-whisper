@@ -7,14 +7,26 @@ import { Button, IconButton } from '@/components/ui/button';
 import { EmptyState, PageHeader, RowSkeletons } from '@/components/ui/states';
 import { useUid } from '@/features/auth/session';
 import { displayNameOf, useProfiles } from '@/features/profile/profiles';
+import { requestStatus } from '@/features/requests/relation';
+import { AnswerButtons } from '@/features/requests/request-lists';
+import { useRequests } from '@/features/requests/store';
 import { cn } from '@/utils/cn';
 import { formatDayLabel, formatTime } from '@/utils/format';
 import { markNotificationsRead, removeNotification, useNotifications } from './hooks';
 import { notificationText } from './text';
 
+/** How a request that is no longer waiting is described to the person who received it. */
+const REQUEST_STATUS_TEXT = {
+  accepted: (name: string) => `You accepted. You and ${name} are connected.`,
+  declined: () => 'You declined this request.',
+  cancelled: (name: string) => `${name} cancelled this request.`,
+  closed: () => 'This request is no longer pending.',
+} as const;
+
 export function NotificationsScreen() {
   const uid = useUid();
   const { items, loaded, failed } = useNotifications();
+  const incoming = useRequests((s) => s.incoming);
   const profiles = useProfiles(items.map((n) => n.actorId));
   const unread = items.filter((n) => !n.read).map((n) => n.id);
 
@@ -44,14 +56,23 @@ export function NotificationsScreen() {
                   </>
                 );
                 const shared = 'flex min-w-0 flex-1 items-center gap-3 rounded-surface p-2.5';
+                const isRequest = n.type === 'request_received';
+                const status = isRequest ? requestStatus(n, incoming, n.actorId) : null;
                 return (
-                  <li key={n.id} className="flex items-center gap-1">
+                  <li key={n.id} className="flex flex-wrap items-center gap-x-1">
                     {n.type === 'group_removed' ? (
                       <button type="button" onClick={() => markNotificationsRead(uid, n.read ? [] : [n.id])} className={cn(shared, 'text-left hover:bg-hover')}>{body}</button>
                     ) : (
-                      <Link href={`/chats/${n.conversationId}`} onClick={() => markNotificationsRead(uid, n.read ? [] : [n.id])} className={cn(shared, 'hover:bg-hover')}>{body}</Link>
+                      <Link href={isRequest ? `/contacts/${n.actorId}` : `/chats/${n.conversationId}`} onClick={() => markNotificationsRead(uid, n.read ? [] : [n.id])} className={cn(shared, 'hover:bg-hover')}>{body}</Link>
                     )}
                     <IconButton label="Dismiss notification" onClick={() => void removeNotification(uid, n.id)}><X className="size-4" /></IconButton>
+                    {status && (
+                      <div className="basis-full pr-2 pb-2.5 pl-[3.75rem]" data-request-status={status}>
+                        {status === 'waiting'
+                          ? <AnswerButtons from={n.actorId} name={actor} />
+                          : <p className="text-[13px] font-medium text-muted">{REQUEST_STATUS_TEXT[status](actor)}</p>}
+                      </div>
+                    )}
                   </li>
                 );
               })}

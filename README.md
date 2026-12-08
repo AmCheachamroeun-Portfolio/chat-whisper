@@ -37,7 +37,7 @@ The demo covers the conversation list, conversations, Saved Messages, a simplifi
 ## Features
 
 - **Accounts:** email and password or Google, email verification, password reset, unique usernames, profile photo and bio (shown to everyone or only your contacts), password change, sign out everywhere, account deletion.
-- **People:** username search, public profiles, contacts, contact requests with an optional first message, profile links and QR codes, recent people, block, unblock and report. Email addresses are never shown to others.
+- **People:** username search, public profiles, contacts, saving a contact (private; the other person is not told) and, separately, contact requests that notify the person and can be accepted, declined or cancelled, with an optional first message, profile links and QR codes, recent people, block, unblock and report. Email addresses are never shown to others.
 - **Messages:** text, photos, videos, files, voice messages, emoji and reactions, reply, edit, copy, forward to several chats, delete for me or for everyone, select several at once, date separators, unread marker and jump to unread, sending/sent/read/failed states, retry, typing, online and last seen.
 - **Pinned messages and Saved Messages:** up to five pins per conversation, and a private conversation with yourself that only you can open.
 - **Conversations:** filters and sorting, pin, mute for a while or until you undo it, archive, mark read or unread, clear history for yourself, drafts, export as text or JSON, a wallpaper per chat (including your own picture, kept on the device).
@@ -191,7 +191,8 @@ Screenshots and a short video with fictional people are kept locally in `portfol
 - An invite waiting for sign-in is kept on that browser for two hours.
 - "Who can start a chat with you" applies to new chats and new group additions. It does not affect conversations that already exist, or invite links.
 - At most 100 pending requests are listed at once, and 50 can be waiting that you sent.
-- **Add contact is not a contact request.** It saves the person in your own contacts and does not tell them. A request is only needed when the other person limits new chats to contacts.
+- **Add to contacts and Send contact request are different.** Adding saves the person privately and does not tell them. A request notifies them and is the only way to ask someone who limits new chats to contacts. Both are offered on a profile and in the contact list, each with a line saying what it does. A declined request is not shown to the sender.
+- Requests are shown as notifications and in Contacts as they arrive, but nothing pushes them to a phone that is not open on the app (push covers messages only).
 - The app and the hosted Firebase rules must be deployed together. With older rules online, sending a message is refused by the database. The app now shows a notice at the top, marks the message **Not sent** and logs `permission-denied`, but it cannot fix the rules.
 - Turning read receipts off hides them in both directions. Old read positions are moved to a private place as conversations are opened and by a one-time clean-up when you sign in; accounts that never return keep them until the owner runs the migration script.
 - "Appear in search" hides you from username search only. People you share a conversation with, or who have your profile link or QR code, can still open your profile.

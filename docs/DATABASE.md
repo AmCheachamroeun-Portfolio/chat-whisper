@@ -10,7 +10,7 @@ Types: `src/types/models.ts`. Rules: `firestore.rules`, `database.rules.json`. "
 | `users/{uid}/conversationStates/{cid}` | pinned, muted, mutedUntil, archived, markedUnread, clearedAt, hidden (up to 500 message IDs deleted "for me"), wallpaper, hidePreview | Self | Self |
 | `users/{uid}/settings/appearance` | theme, wallpaper, textSize, transparency, motion, density, updatedAt | Self | Self (only when device syncing is on) |
 | `users/{uid}/readStates/{cid}` | readCount, lastReadAt | Self only | Self, only for conversations they belong to, never beyond the message count |
-| `users/{uid}/contacts/{id}` | addedAt | Self | Self (create, delete) |
+| `users/{uid}/contacts/{id}` | addedAt; `connected: true` when made by an accepted request | Self | Self may create (`addedAt` only) and delete; only the server sets `connected` |
 | `users/{uid}/blockedUsers/{id}` | createdAt | Self | Server |
 | `users/{uid}/notifications/{id}` | type, conversationId, conversationName, actorId, read, createdAt | Self | Server creates; self marks read or deletes |
 | `publicProfiles/{uid}` | username, displayName, bio, bioVisibility, avatarUrl, avatarMediaId, discoverable, createdAt | Verified users. Opening a known profile is allowed; searches are capped at 20 and return only profiles with `discoverable` true | Server |
@@ -32,7 +32,7 @@ Types: `src/types/models.ts`. Rules: `firestore.rules`, `database.rules.json`. "
 | `rateLimits/{uid_action}` | windowStart, count, expiresAt | Server | Server |
 | `mirrorRepairs/{cid}` | uids, requestedAt | Server | Server (written with every change that removes access, and when a mirror update fails; deleted once the mirror is written) |
 
-Notification types: `group_added`, `group_removed`, `role_changed`, `ownership`, `request_accepted`. Message types: `text`, `image`, `video`, `file`, `voice`, `system`. System events now include `member_joined` (joined by invite link).
+Notification types: `group_added`, `group_removed`, `role_changed`, `ownership`, `request_accepted`, `request_received`. A `request_received` notification has the fixed ID `request_{senderUid}` (one per sender, so repeats never stack) and, once the request is no longer waiting, an `outcome` of `accepted`, `declined` or `cancelled` that only the server writes. A block removes it. Message types: `text`, `image`, `video`, `file`, `voice`, `system`. System events now include `member_joined` (joined by invite link).
 
 All additions are optional fields or new collections, so existing data needs no migration; missing preferences take their defaults. `conversations.lastMessage` written by a browser must match the message sent with it.
 

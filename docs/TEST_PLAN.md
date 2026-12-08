@@ -1,5 +1,31 @@
 # Test plan
 
+# Contact workflow pass, 7 December 2026 (evening)
+
+Add to contacts and Send contact request are now separate, and a request notifies the person asked. Run in the same virtual machine as the pass below; **no browser could be started here**, so none of the screens were looked at and no browser test ran.
+
+| Command | Result |
+| --- | --- |
+| `npm run lint`, `npm run typecheck`, `npm run build` | Pass |
+| `npm test` | 359 passed (39 files) |
+| `npm run test:rules` | 109 passed (3 files), including a notification for a request, nobody forging its outcome or a `connected` contact, and a conversation surviving a request being sent and cancelled |
+| `npm run test:e2e:emulator`, `npm run test:e2e` | **Not run** (a browser could not be started) |
+
+## Manual checks for the contact workflow
+
+Use three accounts: Jiwoo (A), Ian (B) and Cara (C). Keep A and B signed in in two browsers and watch both.
+
+- [ ] **Saving is private.** A opens B's profile and presses **Add to contacts**. B gets no notification, no badge, no toast. A's profile screen for B says "In your contacts"; the line under the button says B isn't told.
+- [ ] **A request is explicit.** On the same profile A presses **Send contact request** (still offered after saving). B's bell and Contacts badges each go up by one without reloading, and, if B is in the app, a toast says Jiwoo sent a request. A's profile now says "Request pending" with a **Cancel contact request** button.
+- [ ] **B answers from three places.** In Notifications, in Contacts, and on A's profile, B sees Accept and Decline. After accepting in one place, the other two update at once, both badges drop, both people show "Connected", and A gets a "accepted your request" notification.
+- [ ] **No duplicates.** Press **Send contact request** twice quickly, repeat from a second tab, then reload: B has one request and one notification.
+- [ ] **Cancelling.** A sends a request, then cancels it: B's request disappears from Contacts, its notification stays but says "Jiwoo cancelled this request" and no longer counts as unread. A sends again: B gets a fresh unread notification.
+- [ ] **Declining.** B declines: B's notification says "You declined this request"; A sees the request simply end, with no message, and cannot ask again for 30 days.
+- [ ] **Privacy settings still apply.** With B set to "contacts only", A pressing Message opens the request dialog saying so. With B not accepting requests, sending is refused. A blocked person cannot send a request and a block removes a waiting one.
+- [ ] **Nothing existing is lost.** Existing chats, messages and contacts of A and B are unchanged after sending, cancelling, declining and accepting.
+- [ ] **Offline.** With the network off, **Send contact request** fails with a message and does not show "Request pending"; after reconnecting it works.
+- [ ] **Look.** Profile, Contacts and Notifications keep the glass look at phone width and desktop width, in light and dark, and text fits at the largest text size.
+
 # Testing pass, 7 December 2026
 
 Run in a Linux virtual machine on a copy of the project, with Node 22 (the project pins 24.x) and the Firebase emulators from your Mac's cache on Java 25. No real Firebase or Cloudinary service was contacted, so **the hosted project itself was not inspected**.

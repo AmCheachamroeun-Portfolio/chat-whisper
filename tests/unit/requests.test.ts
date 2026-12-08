@@ -11,7 +11,7 @@ vi.mock('@/features/chat/drafts', () => ({
 }));
 
 import { useSession } from '@/features/auth/session';
-import { sendContactRequest } from '@/features/requests/store';
+import { cancelContactRequest, openRequestDialog, sendContactRequest, useRequestDialog } from '@/features/requests/store';
 import { directConversationId } from '@/lib/constants';
 
 const cid = directConversationId('alice', 'bob');
@@ -48,5 +48,33 @@ describe('the note written with a contact request', () => {
     calls.api.mockRejectedValue(new Error('offline'));
     await expect(sendContactRequest('bob', 'hello')).resolves.toBe(false);
     expect(calls.drafts.size).toBe(0);
+  });
+});
+
+describe('cancelling and the dialog', () => {
+  it('cancels through the server and says so', async () => {
+    calls.api.mockResolvedValue({ ok: true });
+    await expect(cancelContactRequest('bob')).resolves.toBe(true);
+    expect(calls.api).toHaveBeenCalledWith('/api/requests', { body: { action: 'cancel', userId: 'bob' } });
+    expect(calls.toast).toHaveBeenCalledWith('Request cancelled');
+  });
+
+  it('does not claim success when it failed', async () => {
+    calls.api.mockRejectedValue(new Error('offline'));
+    await expect(cancelContactRequest('bob')).resolves.toBe(false);
+    expect(calls.toast).not.toHaveBeenCalledWith('Request cancelled');
+  });
+
+  it('tells the person that the one they asked has been notified', async () => {
+    calls.api.mockResolvedValue({ status: 'sent' });
+    await sendContactRequest('bob', '');
+    expect(calls.toast).toHaveBeenCalledWith(expect.stringContaining('notified'));
+  });
+
+  it('opens for a person, and remembers when they only take chats from contacts', () => {
+    openRequestDialog('bob');
+    expect(useRequestDialog.getState()).toEqual({ userId: 'bob', required: false });
+    openRequestDialog('bob', true);
+    expect(useRequestDialog.getState()).toEqual({ userId: 'bob', required: true });
   });
 });

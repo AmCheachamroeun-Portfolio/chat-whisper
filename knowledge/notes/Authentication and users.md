@@ -17,7 +17,7 @@ Firebase Authentication in the browser; ID tokens verified on the server.
 ## Other people
 
 - Search and cached public profiles: [[features · profile · profiles.ts|profiles]]
-- Contacts (direct writes) and blocking (server): [[features · contacts · hooks.ts|contacts hooks]]; asking first and reporting: [[Requests reporting and sharing]]
+- Contacts (direct writes, private) and blocking (server): [[features · contacts · hooks.ts|contacts hooks]]. Saving a contact does not notify anyone; a contact request does, and connects both people when accepted: [[Requests reporting and sharing]]
 - Preferences (direct writes): [[features · settings · preferences.ts|preferences]]
 
 Related: [[Data and security rules]], [[Architecture and API map]]

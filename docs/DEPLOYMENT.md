@@ -4,6 +4,10 @@ The repository owner has deployed the app to Vercel. These steps describe doing 
 
 If your Vercel project is connected to the GitHub repository, **pushing to the production branch deploys the site**.
 
+## Releasing the contact workflow change (7 December 2026, evening)
+
+Needs **no new rules, indexes or environment variables**: it works under the rules already in this repository (`firestore.rules` is unchanged). Deploy the app only, after the rules in the section below are published. Existing contacts, conversations and waiting requests are read as they are. A request sent before this release has no notification, so its recipient sees it in Contacts only; once answered or cancelled nothing is left behind. The server code and the browser code go together: an old browser talking to the new server works, because the new fields are optional.
+
 ## Releasing the 7 December 2026 fixes (read this first)
 
 Found while trying the app on `localhost` against a real Firebase project. **Most of what looked broken was the hosted Firebase project being behind the code**, not the code itself. In plain words: the app and the database's rules are two halves of one thing. If the rules online are older than the app, the database refuses writes the new app makes, and nothing on screen says why.

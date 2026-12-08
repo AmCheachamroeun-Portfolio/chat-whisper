@@ -6,7 +6,7 @@
  */
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
 import {
-  collection, doc, endAt, getDoc, getDocs, increment, limit, orderBy, query, serverTimestamp, startAt, updateDoc, where, writeBatch, type Firestore,
+  collection, doc, endAt, getDoc, getDocs, increment, limit, orderBy, query, serverTimestamp, setDoc, startAt, updateDoc, where, writeBatch, type Firestore,
 } from 'firebase/firestore';
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -116,7 +116,8 @@ describe('contact requests as the server writes them', () => {
     const notes = (uid: string) => getDocs(query(collection(as(uid), 'users', uid, 'notifications'), orderBy('createdAt', 'desc'), limit(30)));
     const alices = await assertSucceeds(notes('alice'));
     expect(alices.docs.map((d) => d.data().type)).toEqual(['request_accepted']);
-    expect((await assertSucceeds(notes('bob'))).size).toBe(0);
+    // Bob's own notification is the request he answered, not a second thing for Alice to see.
+    expect((await assertSucceeds(notes('bob'))).docs.map((d) => d.data().type)).toEqual(['request_received']);
     await assertFails(getDocs(collection(as('bob'), 'users', 'alice', 'notifications')));
     await assertSucceeds(updateDoc(alices.docs[0]!.ref, { read: true }));
   });
@@ -162,5 +163,65 @@ describe('username search across old and new profiles', () => {
     expect(await found('qu')).toEqual([]);
     // Opening a known profile still works; only search is affected.
     await assertSucceeds(getDoc(doc(as('alice'), 'publicProfiles', 'quiet')));
+  });
+});
+
+describe('contacts and requests are different things', () => {
+  const notes = (uid: string) => getDocs(query(collection(as(uid), 'users', uid, 'notifications'), orderBy('createdAt', 'desc'), limit(30)));
+
+  it('saving a contact notifies nobody and lets nobody else see it', async () => {
+    await assertSucceeds(setDoc(doc(as('alice'), 'users', 'alice', 'contacts', 'bob'), { addedAt: serverTimestamp() }));
+    expect((await assertSucceeds(notes('bob'))).size).toBe(0);
+    await assertFails(getDoc(doc(as('bob'), 'users', 'alice', 'contacts', 'bob')));
+    // Saved is still not connected: only the server can mark a contact as made by a request.
+    await assertFails(setDoc(doc(as('alice'), 'users', 'alice', 'contacts', 'cara'), { addedAt: serverTimestamp(), connected: true }));
+    expect((await adminDb().doc('users/alice/contacts/bob').get()).data()!.connected).toBeUndefined();
+  });
+
+  it('a request notifies only the person asked, who can read it, mark it read and dismiss it', async () => {
+    await sendRequest('alice', 'bob', 'hello');
+    const bobs = await assertSucceeds(notes('bob'));
+    expect(bobs.docs.map((d) => [d.data().type, d.data().actorId, d.data().read])).toEqual([['request_received', 'alice', false]]);
+    expect((await assertSucceeds(notes('alice'))).size).toBe(0);
+    expect((await assertSucceeds(notes('cara'))).size).toBe(0);
+    await assertFails(getDoc(doc(as('cara'), 'users', 'bob', 'notifications', bobs.docs[0]!.id)));
+    await assertSucceeds(updateDoc(bobs.docs[0]!.ref, { read: true }));
+  });
+
+  it('nobody can write the outcome of a request, create a notification, or answer for someone else', async () => {
+    await sendRequest('alice', 'bob', '');
+    const id = (await assertSucceeds(notes('bob'))).docs[0]!.id;
+    await assertFails(updateDoc(doc(as('bob'), 'users', 'bob', 'notifications', id), { read: true, outcome: 'accepted' }));
+    await assertFails(updateDoc(doc(as('alice'), 'users', 'bob', 'notifications', id), { read: true }));
+    await assertFails(setDoc(doc(as('alice'), 'users', 'bob', 'notifications', 'request_forged'), { type: 'request_received', actorId: 'alice', read: false }));
+    await assertFails(updateDoc(doc(as('bob'), 'contactRequests', 'alice_bob'), { note: 'x' }));
+  });
+
+  it('shows how each request ended, and connects both people only when accepted', async () => {
+    await onlyContacts('bob');
+    await sendRequest('alice', 'bob', '');
+    await cancelRequest('alice', 'bob');
+    expect((await assertSucceeds(notes('bob'))).docs.map((d) => [d.data().outcome, d.data().read])).toEqual([['cancelled', true]]);
+    expect((await adminDb().collection('contactRequests').get()).size).toBe(0);
+
+    await sendRequest('alice', 'bob', 'again');
+    const fresh = (await assertSucceeds(notes('bob'))).docs;
+    expect(fresh.map((d) => [d.data().outcome ?? null, d.data().read])).toEqual([[null, false]]);
+    await acceptRequest('bob', 'alice');
+    expect((await assertSucceeds(notes('bob'))).docs.map((d) => [d.data().outcome, d.data().read])).toEqual([['accepted', true]]);
+    for (const [a, b] of [['alice', 'bob'], ['bob', 'alice']]) {
+      expect((await adminDb().doc(`users/${a}/contacts/${b}`).get()).data()!.connected).toBe(true);
+    }
+    // Everything that already existed stays: the chat is open and usable.
+    await assertSucceeds(sendFrom(as('alice'), 'alice', directConversationId('alice', 'bob'), 'after', 'Thanks'));
+  });
+
+  it('keeps an existing conversation and its messages when a request is sent, cancelled or declined', async () => {
+    const { conversationId: cid } = await openDirectConversation('alice', 'bob');
+    await sendFrom(as('alice'), 'alice', cid, 'm1', 'Hi');
+    await sendRequest('alice', 'bob', '');
+    await cancelRequest('alice', 'bob');
+    expect((await adminDb().doc(`conversations/${cid}`).get()).data()!.messageCount).toBe(1);
+    await assertSucceeds(getDoc(doc(as('bob'), 'conversations', cid, 'messages', 'm1')));
   });
 });

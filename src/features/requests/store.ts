@@ -54,13 +54,13 @@ export function listenToRequests(uid: string): () => void {
 export function useRequestSync(uid: string) {
   useEffect(() => {
     const stop = listenToRequests(uid);
-    return () => { stop(); useRequests.setState(empty); useRequestDialog.setState({ userId: null }); };
+    return () => { stop(); useRequests.setState(empty); useRequestDialog.setState({ userId: null, required: false }); };
   }, [uid]);
 }
 
-/** Who the "send a request" dialog is open for, if anyone. */
-export const useRequestDialog = create<{ userId: string | null }>(() => ({ userId: null }));
-export const openRequestDialog = (userId: string) => useRequestDialog.setState({ userId });
+/** Who the "send a request" dialog is open for, if anyone, and whether they require one before a chat. */
+export const useRequestDialog = create<{ userId: string | null; required: boolean }>(() => ({ userId: null, required: false }));
+export const openRequestDialog = (userId: string, required = false) => useRequestDialog.setState({ userId, required });
 
 type Action = 'send' | 'accept' | 'decline' | 'cancel';
 
@@ -81,10 +81,16 @@ export async function requestAction<T = { ok: true }>(action: Action, userId: st
   }
 }
 
+export async function cancelContactRequest(userId: string): Promise<boolean> {
+  const result = await requestAction('cancel', userId);
+  if (result) toast('Request cancelled');
+  return !!result;
+}
+
 export async function sendContactRequest(userId: string, note: string): Promise<boolean> {
   const result = await requestAction<{ status: 'sent' | 'connected' }>('send', userId, note);
   if (!result) return false;
-  if (result.status === 'sent') toast('Request sent');
+  if (result.status === 'sent') toast('Request sent. They’ve been notified.');
   else if (note && await keepAsDraft(userId, note)) toast('You’re now connected. Your message is saved as a draft in your chat with them.');
   else toast('You’re now connected');
   return true;

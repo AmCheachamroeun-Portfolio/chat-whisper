@@ -13,11 +13,13 @@ vi.mock('@/server/firebase-admin', async () => {
 vi.mock('@/server/mirror', () => ({ syncMembership: vi.fn(), drainMirrorRepairs: vi.fn() }));
 
 import { directConversationId, LIMITS } from '@/lib/constants';
-import { acceptRequest, cancelRequest, declineRequest, deleteRequestsOf, sendRequest } from '@/server/services/requests';
+import { fakeDb } from '../stubs/fake-admin-firestore';
+import { acceptRequest, cancelRequest, declineRequest, deleteRequestsBetween, deleteRequestsOf, requestNoticeId, sendRequest } from '@/server/services/requests';
 
 const cid = directConversationId('alice', 'bob');
 const pending = (from = 'alice', to = 'bob') => documents.get(`contactRequests/${from}_${to}`);
 const notes = () => [...documents.entries()].filter(([key]) => key.startsWith(`conversations/${cid}/messages/`)).map(([, v]) => v);
+const notice = (to = 'bob', from = 'alice') => documents.get(`users/${to}/notifications/${requestNoticeId(from)}`);
 const unavailable = { status: 403, message: "You can't send a request to this person." };
 
 beforeEach(() => {
@@ -130,5 +132,128 @@ describe('deleting an account', () => {
     await deleteRequestsOf('alice');
     expect([...documents.keys()].filter((k) => k.startsWith('contactRequests/') || k.startsWith('requestCooldowns/')))
       .toEqual(['contactRequests/bob_cara']);
+  });
+});
+
+describe('telling the person who was asked', () => {
+  it('leaves one unread notification naming the sender, and nothing for the sender', async () => {
+    await sendRequest('alice', 'bob', 'hello');
+    expect(notice()).toMatchObject({ type: 'request_received', actorId: 'alice', read: false });
+    expect([...documents.keys()].filter((k) => k.startsWith('users/alice/notifications/'))).toEqual([]);
+  });
+
+  it('does not stack a second one when the same request is repeated', async () => {
+    await sendRequest('alice', 'bob', 'hello');
+    documents.set(`users/bob/notifications/${requestNoticeId('alice')}`, { ...notice()!, read: true });
+    await sendRequest('alice', 'bob', 'hello');
+    expect(notice()).toMatchObject({ read: true });
+    expect([...documents.keys()].filter((k) => k.startsWith('users/bob/notifications/'))).toHaveLength(1);
+  });
+
+  it('is sent even when the sender has already saved the other person, and saving alone sends nothing', async () => {
+    documents.set('users/alice/contacts/bob', { addedAt: 1 });
+    expect(notice()).toBeUndefined();
+    await expect(sendRequest('alice', 'bob', '')).resolves.toEqual({ status: 'sent' });
+    expect(notice()).toMatchObject({ type: 'request_received' });
+    expect(documents.get('users/alice/contacts/bob')).toEqual({ addedAt: 1 });
+  });
+
+  it('is not sent for someone who takes no requests, or has blocked the sender', async () => {
+    documents.set('users/bob', { preferences: { allowRequests: false } });
+    await expect(sendRequest('alice', 'bob', '')).rejects.toMatchObject({ status: 403 });
+    documents.set('users/bob', { preferences: {} });
+    documents.set('users/bob/blockedUsers/alice', {});
+    await expect(sendRequest('alice', 'bob', '')).rejects.toMatchObject(unavailable);
+    expect(notice()).toBeUndefined();
+  });
+
+  it('is replaced by a fresh unread one when asking again after cancelling', async () => {
+    await sendRequest('alice', 'bob', '');
+    await cancelRequest('alice', 'bob');
+    expect(notice()).toMatchObject({ outcome: 'cancelled', read: true });
+    await sendRequest('alice', 'bob', 'again');
+    expect(notice()).toMatchObject({ type: 'request_received', read: false });
+    expect(notice()!.outcome).toBeUndefined();
+  });
+});
+
+describe('what the recipient is shown afterwards', () => {
+  it('records acceptance, marks it read, and connects both contacts', async () => {
+    await sendRequest('alice', 'bob', '');
+    await acceptRequest('bob', 'alice');
+    expect(notice()).toMatchObject({ outcome: 'accepted', read: true });
+    expect(documents.get('users/alice/contacts/bob')).toMatchObject({ connected: true });
+    expect(documents.get('users/bob/contacts/alice')).toMatchObject({ connected: true });
+    // The sender hears about it once, and a repeated accept adds nothing.
+    await acceptRequest('bob', 'alice');
+    expect([...documents.keys()].filter((k) => k.startsWith('users/alice/notifications/'))).toHaveLength(1);
+  });
+
+  it('records a refusal without telling the sender', async () => {
+    await sendRequest('alice', 'bob', '');
+    await declineRequest('bob', 'alice');
+    expect(notice()).toMatchObject({ outcome: 'declined', read: true });
+    expect([...documents.keys()].filter((k) => k.startsWith('users/alice/notifications/'))).toEqual([]);
+    expect(documents.has('users/bob/contacts/alice')).toBe(false);
+  });
+
+  it('records a cancellation for the recipient', async () => {
+    await sendRequest('alice', 'bob', '');
+    await cancelRequest('alice', 'bob');
+    expect(pending()).toBeUndefined();
+    expect(notice()).toMatchObject({ outcome: 'cancelled', read: true });
+  });
+
+  it('works for requests made before notifications existed', async () => {
+    documents.set('contactRequests/alice_bob', { from: 'alice', to: 'bob', participants: ['alice', 'bob'], note: '' });
+    await acceptRequest('bob', 'alice');
+    expect(documents.has('users/bob/contacts/alice')).toBe(true);
+    expect(notice()).toBeUndefined();
+    documents.set('contactRequests/alice_bob', { from: 'alice', to: 'bob', participants: ['alice', 'bob'], note: '' });
+    await cancelRequest('alice', 'bob');
+    expect(pending()).toBeUndefined();
+  });
+
+  it('removes the notification, without a trace, when a block ends the request', async () => {
+    await sendRequest('alice', 'bob', '');
+    await fakeDb.runTransaction(async (tx) => deleteRequestsBetween(tx as never, 'bob', 'alice'));
+    expect(pending()).toBeUndefined();
+    expect(notice()).toBeUndefined();
+  });
+});
+
+describe('who may act on a request', () => {
+  it('lets only the person asked accept or decline, and only the sender cancel', async () => {
+    documents.set('publicProfiles/cara', { displayName: 'cara', username: 'cara' });
+    documents.set('users/cara', { preferences: {} });
+    await sendRequest('alice', 'bob', '');
+    await expect(acceptRequest('alice', 'bob')).rejects.toMatchObject({ status: 404 });
+    await expect(acceptRequest('cara', 'alice')).rejects.toMatchObject({ status: 404 });
+    await declineRequest('alice', 'bob');
+    await declineRequest('cara', 'alice');
+    await cancelRequest('bob', 'alice');
+    await cancelRequest('cara', 'bob');
+    expect(pending()).toMatchObject({ from: 'alice', to: 'bob' });
+    expect(notice()).toMatchObject({ read: false });
+    expect(notice()!.outcome).toBeUndefined();
+    expect(documents.has('requestCooldowns/alice_bob')).toBe(false);
+  });
+
+  it('cannot cancel a request after it was accepted, and leaves the conversation and contacts alone', async () => {
+    await sendRequest('alice', 'bob', 'hello');
+    await acceptRequest('bob', 'alice');
+    await cancelRequest('alice', 'bob');
+    expect(notice()).toMatchObject({ outcome: 'accepted' });
+    expect(documents.has(`conversations/${cid}`)).toBe(true);
+    expect(documents.has('users/alice/contacts/bob')).toBe(true);
+  });
+
+  it('keeps an existing conversation and contacts when a request is sent and cancelled', async () => {
+    documents.set(`conversations/${cid}`, { type: 'direct', memberIds: ['alice', 'bob'], messageCount: 3, locked: false });
+    documents.set('users/alice/contacts/bob', { addedAt: 1 });
+    await sendRequest('alice', 'bob', '');
+    await cancelRequest('alice', 'bob');
+    expect(documents.get(`conversations/${cid}`)).toMatchObject({ messageCount: 3 });
+    expect(documents.get('users/alice/contacts/bob')).toEqual({ addedAt: 1 });
   });
 });

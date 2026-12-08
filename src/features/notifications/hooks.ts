@@ -28,6 +28,7 @@ export function listenToNotifications(uid: string): () => void {
           return {
             id: d.id, type: data.type, conversationId: data.conversationId, conversationName: data.conversationName,
             actorId: data.actorId, read: data.read === true, createdAt: data.createdAt?.toMillis() ?? Date.now(),
+            ...(data.outcome ? { outcome: data.outcome } : {}),
           };
         }),
       });

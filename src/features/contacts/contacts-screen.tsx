@@ -1,6 +1,6 @@
 'use client';
 
-import { MessageSquare, UserMinus, UserPlus, Users } from 'lucide-react';
+import { Clock, MessageSquare, Send, UserMinus, UserPlus, Users } from 'lucide-react';
 import { useState } from 'react';
 import { IconButton } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
@@ -8,21 +8,24 @@ import { EmptyState, PageHeader, RowSkeletons } from '@/components/ui/states';
 import { useEntries } from '@/features/conversations/workspace';
 import { useProfiles } from '@/features/profile/profiles';
 import { RequestLists } from '@/features/requests/request-lists';
-import { useRequests } from '@/features/requests/store';
+import { canRequest, relationLabel, relationOf } from '@/features/requests/relation';
+import { openRequestDialog, useRequests } from '@/features/requests/store';
 import type { PublicProfile } from '@/types/models';
-import { useContacts, usePersonActions } from './hooks';
+import { useContactBook, usePersonActions } from './hooks';
 import { PersonRow } from './person-row';
 import { emptySearchMessage, usePeopleSearch } from './use-people-search';
 
 export function ContactsScreen() {
   const [term, setTerm] = useState('');
-  const contacts = useContacts();
+  const { ids: contacts, connected } = useContactBook();
   const entries = useEntries();
   const recentIds = entries.filter((e) => e.peerId && e.conversation.messageCount > 0).slice(0, 5).map((e) => e.peerId!);
   const profiles = useProfiles([...(contacts ?? []), ...recentIds]);
   const search = usePeopleSearch(term);
   const actions = usePersonActions();
   const waiting = useRequests((s) => s.incoming.length + s.outgoing.length > 0);
+  const incomingIds = useRequests((s) => s.incoming.map((r) => r.from));
+  const outgoingIds = useRequests((s) => s.outgoing.map((r) => r.to));
   const needle = term.trim().toLowerCase().replace(/^@/, '');
   const mine = (contacts ?? []).flatMap((id) => profiles[id] ?? [])
     .filter((p) => !needle || p.displayName.toLowerCase().includes(needle) || p.username.includes(needle))
@@ -34,16 +37,29 @@ export function ContactsScreen() {
 
   const row = (p: PublicProfile) => {
     const saved = contacts?.includes(p.uid);
+    const relation = relationOf({
+      self: false, blocked: false, incoming: incomingIds.includes(p.uid), outgoing: outgoingIds.includes(p.uid),
+      saved: !!saved, connected: connected.includes(p.uid),
+    });
+    const label = relationLabel(relation);
     return (
       <li key={p.uid}>
-        <PersonRow profile={p} query={term} href={`/contacts/${p.uid}`} trailing={
-          <span className="flex">
-            <IconButton label={`Message ${p.displayName}`} disabled={actions.opening === p.uid} onClick={() => void actions.message(p.uid)}><MessageSquare className="size-[18px]" /></IconButton>
-            <IconButton label={saved ? `Remove ${p.displayName} from contacts` : `Add ${p.displayName} to contacts`} onClick={() => void (saved ? actions.removeContact(p.uid) : actions.addContact(p.uid))}>
-              {saved ? <UserMinus className="size-[18px]" /> : <UserPlus className="size-[18px]" />}
-            </IconButton>
-          </span>
-        } />
+        <PersonRow profile={p} query={term} href={`/contacts/${p.uid}`}
+          subtitle={label ? <><span className="font-medium text-accent-text">{label}</span> · @{p.username}</> : undefined}
+          trailing={
+            <span className="flex">
+              <IconButton label={`Message ${p.displayName}`} disabled={actions.opening === p.uid} onClick={() => void actions.message(p.uid)}><MessageSquare className="size-[18px]" /></IconButton>
+              {relation === 'outgoing' && (
+                <IconButton label={`Request to ${p.displayName} is pending. Open to cancel it`} onClick={() => openRequestDialog(p.uid)}><Clock className="size-[18px]" /></IconButton>
+              )}
+              {canRequest(relation) && (
+                <IconButton label={`Send a contact request to ${p.displayName}`} onClick={() => openRequestDialog(p.uid)}><Send className="size-[18px]" /></IconButton>
+              )}
+              <IconButton label={saved ? `Remove ${p.displayName} from your contacts` : `Add ${p.displayName} to your contacts. They aren’t notified`} onClick={() => void (saved ? actions.removeContact(p.uid) : actions.addContact(p.uid))}>
+                {saved ? <UserMinus className="size-[18px]" /> : <UserPlus className="size-[18px]" />}
+              </IconButton>
+            </span>
+          } />
       </li>
     );
   };

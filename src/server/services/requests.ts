@@ -7,7 +7,7 @@ import { adminDb } from '../firebase-admin';
 import { drainMirrorRepairs, syncMembership } from '../mirror';
 import {
   advanceIfCaughtUp, blockRef, contactRef, conversationRef, newConversation, newMember, newReadState, notify,
-  profileRef, readStateRef, userRef,
+  noticeRef, profileRef, readStateRef, userRef,
 } from './shared';
 
 /**
@@ -20,6 +20,9 @@ const requestRef = (from: string, to: string) => adminDb().collection('contactRe
 const cooldownRef = (from: string, to: string) => adminDb().collection('requestCooldowns').doc(`${from}_${to}`);
 
 const COOLDOWN_MS = 30 * 24 * 60 * 60_000;
+
+/** The notification a request leaves for the person it was sent to. One per sender, so it can never stack. */
+export const requestNoticeId = (from: string) => `request_${from}`;
 
 // Deliberately the same wording whoever blocked whom.
 const unavailable = () => forbidden("You can't send a request to this person.");
@@ -40,7 +43,7 @@ export async function sendRequest(uid: string, targetId: string, note: string): 
     if (reverse!.exists) return 'accept' as const;
     // They have already added you, so there is nothing to ask for.
     if (theirContact!.exists) {
-      tx.set(contactRef(uid, targetId), { addedAt: FieldValue.serverTimestamp() });
+      tx.set(contactRef(uid, targetId), { addedAt: FieldValue.serverTimestamp(), connected: true });
       if (mine!.exists) tx.delete(mine!.ref);
       return 'connected' as const;
     }
@@ -60,6 +63,8 @@ export async function sendRequest(uid: string, targetId: string, note: string): 
     tx.create(requestRef(uid, targetId), {
       from: uid, to: targetId, participants: [uid, targetId], note, createdAt: FieldValue.serverTimestamp(),
     });
+    // A request people can answer from their notifications; only requests ever notify, never saving a contact.
+    notify(tx, targetId, { type: 'request_received', conversationId: '', conversationName: '', actorId: uid }, requestNoticeId(uid));
     return 'sent' as const;
   });
   if (status !== 'accept') return { status };
@@ -74,10 +79,10 @@ export async function acceptRequest(uid: string, fromId: string) {
   const members = [uid, fromId].sort();
 
   const outcome = await adminDb().runTransaction(async (tx) => {
-    const [request, mine, me, from, iBlocked, theyBlocked, existing, sender, senderRead, myContact] = await tx.getAll(
+    const [request, mine, me, from, iBlocked, theyBlocked, existing, sender, senderRead, myContact, notice] = await tx.getAll(
       requestRef(fromId, uid), requestRef(uid, fromId), profileRef(uid), profileRef(fromId),
       blockRef(uid, fromId), blockRef(fromId, uid), ref, ref.collection('members').doc(fromId),
-      readStateRef(fromId, cid), contactRef(uid, fromId),
+      readStateRef(fromId, cid), contactRef(uid, fromId), noticeRef(uid, requestNoticeId(fromId)),
     );
     if (!request!.exists) {
       // A repeated request after a successful one.
@@ -90,14 +95,17 @@ export async function acceptRequest(uid: string, fromId: string) {
     };
     if (iBlocked!.exists || theyBlocked!.exists || !me!.exists || !from!.exists) {
       drop();
+      if (notice!.exists) tx.delete(notice!.ref);
       return { refused: true as const };
     }
 
     drop();
+    if (notice!.exists) tx.update(notice!.ref, { read: true, outcome: 'accepted' });
     tx.delete(cooldownRef(fromId, uid));
     tx.delete(cooldownRef(uid, fromId));
-    tx.set(contactRef(uid, fromId), { addedAt: FieldValue.serverTimestamp() });
-    tx.set(contactRef(fromId, uid), { addedAt: FieldValue.serverTimestamp() });
+    // `connected` marks contacts made by an accepted request, as opposed to ones someone saved privately.
+    tx.set(contactRef(uid, fromId), { addedAt: FieldValue.serverTimestamp(), connected: true });
+    tx.set(contactRef(fromId, uid), { addedAt: FieldValue.serverTimestamp(), connected: true });
 
     const note = String(request!.data()!.note ?? '');
     const created = !existing!.exists;
@@ -140,26 +148,38 @@ function writeNote(tx: Transaction, cid: string, senderId: string, note: string)
   return { id: message.id, senderId, type: 'text', text: storedPreview('text', note) };
 }
 
-/** The sender is not told; they simply can't ask again for a while. */
+/**
+ * The sender is not told; they simply can't ask again for a while. The person who declined keeps
+ * the notification, marked as declined, so the screen still says what happened.
+ */
 export async function declineRequest(uid: string, fromId: string) {
   await adminDb().runTransaction(async (tx) => {
-    const request = await tx.get(requestRef(fromId, uid));
-    if (!request.exists) return;
-    tx.delete(request.ref);
+    const [request, notice] = await tx.getAll(requestRef(fromId, uid), noticeRef(uid, requestNoticeId(fromId)));
+    if (!request!.exists) return;
+    tx.delete(request!.ref);
+    if (notice!.exists) tx.update(notice!.ref, { read: true, outcome: 'declined' });
     tx.set(cooldownRef(fromId, uid), {
       participants: [fromId, uid], until: Timestamp.fromMillis(Date.now() + COOLDOWN_MS),
     });
   });
 }
 
+/** Only the sender's own request can be cancelled. The recipient's notification then says so and stops counting as unread. */
 export async function cancelRequest(uid: string, toId: string) {
-  await requestRef(uid, toId).delete();
+  await adminDb().runTransaction(async (tx) => {
+    const [request, notice] = await tx.getAll(requestRef(uid, toId), noticeRef(toId, requestNoticeId(uid)));
+    if (!request!.exists) return;
+    tx.delete(request!.ref);
+    if (notice!.exists) tx.update(notice!.ref, { read: true, outcome: 'cancelled' });
+  });
 }
 
 /** Removes anything pending between two people, in either direction. */
 export function deleteRequestsBetween(tx: Transaction, a: string, b: string) {
   tx.delete(requestRef(a, b));
   tx.delete(requestRef(b, a));
+  tx.delete(noticeRef(b, requestNoticeId(a)));
+  tx.delete(noticeRef(a, requestNoticeId(b)));
 }
 
 /** For account deletion: every request and remembered refusal naming this person. */

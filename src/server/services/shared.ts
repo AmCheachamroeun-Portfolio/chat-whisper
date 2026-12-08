@@ -97,16 +97,21 @@ export function writeSystemMessages(
   };
 }
 
+export const noticeRef = (uid: string, id: string) => adminDb().collection('users').doc(uid).collection('notifications').doc(id);
+
+/**
+ * Adds an in-app notification. With an `id`, asking again replaces the earlier one instead of
+ * stacking a second, which is how one person's contact request never shows twice.
+ */
 export function notify(
   tx: Transaction,
   uid: string,
   data: { type: NotificationType; conversationId: string; conversationName: string; actorId: string },
+  id?: string,
 ) {
-  tx.create(adminDb().collection('users').doc(uid).collection('notifications').doc(), {
-    ...data,
-    read: false,
-    createdAt: FieldValue.serverTimestamp(),
-  });
+  const record = { ...data, read: false, createdAt: FieldValue.serverTimestamp() };
+  if (id) tx.set(noticeRef(uid, id), record);
+  else tx.create(adminDb().collection('users').doc(uid).collection('notifications').doc(), record);
 }
 
 /**

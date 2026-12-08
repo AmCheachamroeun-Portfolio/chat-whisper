@@ -22,6 +22,7 @@
 | Writing a false conversation preview or reply quotation | Rules compare both with the stored message: same sender and type, and the text (or the start of a long one) |
 | Opening a chat with someone who only accepts contacts | Server refuses the new conversation or group addition; they can only be asked |
 | Reading or forging contact requests | Only the two people named can read one; only the server writes them |
+| Faking that a contact request was accepted, or being marked as connected | `connected` and the outcome of a request are written only by the server; the rules let a browser create a contact with `addedAt` alone |
 | Reading reports | No signed-in account can read or write them; the owner uses a script with Admin credentials |
 | Others reading your receipts after you switched them off, or reading theirs | Rules refuse reads of other members' receipts to someone who doesn't share; a server call removes ones already written |
 | Showing typing when you hid it | Realtime Database rules refuse the write |
@@ -58,7 +59,7 @@ Limits per user (requests / seconds): profile 20/600, username check 60/60, conv
 
 ## Contact requests
 
-A request is one document per direction, so repeats add nothing. Blocking either way refuses it with the same wording and removes anything pending. A declined sender is not told and cannot ask again for 30 days. At most 50 can be waiting. Existing contacts and conversations are unaffected, and "Who can start a chat with you" does not apply to them or to invite links.
+A request is one document per direction, and its notification has one fixed ID per sender, so repeats add nothing and never notify twice. Only the person asked can accept or decline, and only the sender can cancel; the recipient's notification can be marked read or dismissed by them, but its outcome is written only by the server. Blocking either way refuses it with the same wording and removes anything pending. A declined sender is not told and cannot ask again for 30 days. At most 50 can be waiting. Existing contacts and conversations are unaffected, and "Who can start a chat with you" does not apply to them or to invite links.
 
 ## Reports
 
